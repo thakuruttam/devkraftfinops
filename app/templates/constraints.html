@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}Policies · CloudFinOps{% endblock %}
+{% block content %}
+
+<section class="hero hero-narrow">
+  <div class="hero-meta">Govern · Policies</div>
+  <h1 class="hero-title">Policies</h1>
+  <p class="hero-lede">
+    {{ policies|length }} defined · {{ violations|length }} open violations
+    · {{ format_money(total_open_waste) }} monthly waste
+  </p>
+  <div class="hero-actions">
+    <a href="/constraints/export.csv" class="btn">Export CSV</a>
+  </div>
+</section>
+
+{% set _u = request.state.current_user %}
+{% if _u and _u.role != 'viewer' %}
+<details class="create-disc">
+  <summary class="btn btn-primary">+ New policy</summary>
+  <form method="post" action="/constraints/new" class="create-form">
+    <label>Name <input type="text" name="name" required placeholder="Require CostCenter tag" /></label>
+    <label>Type
+      <select name="type">
+        {% for t in ['required_tag','ttl','idle','max_size','budget_cap','s3_lifecycle','forbidden_region','untagged'] %}
+        <option value="{{ t }}">{{ t|replace('_',' ')|capitalize }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Enforcement
+      <select name="enforcement">
+        <option value="advisory">Advisory</option>
+        <option value="hard">Hard</option>
+      </select>
+    </label>
+    <label>Description <input type="text" name="description" placeholder="What this policy checks" /></label>
+    <label class="check-label"><input type="checkbox" name="enabled" checked /> Enabled</label>
+    <div class="create-actions"><button type="submit" class="btn btn-primary">Create policy</button></div>
+  </form>
+</details>
+{% endif %}
+
+<section class="kpi-row">
+  <div class="kpi">
+    <span class="kpi-label">Active policies</span>
+    <span class="kpi-value">{{ policies|selectattr('enabled')|list|length }}<span class="muted small"> / {{ policies|length }}</span></span>
+    <span class="kpi-foot">{{ policies|rejectattr('enabled')|list|length }} disabled</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Open violations</span>
+    <span class="kpi-value">{{ violations|length }}</span>
+    <span class="kpi-foot">{{ in_progress }} in progress · {{ fixed_30d }} fixed in 30d</span>
+  </div>
+  <div class="kpi kpi-accent">
+    <span class="kpi-label">Open waste</span>
+    <span class="kpi-value">{{ format_money(total_open_waste) }}</span>
+    <span class="kpi-foot">monthly · across all open violations</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Hard-enforced</span>
+    <span class="kpi-value">{{ policies|selectattr('enforcement', 'equalto', 'hard')|list|length }}</span>
+    <span class="kpi-foot">block at create-time</span>
+  </div>
+</section>
+
+<section class="exhibit">
+  <div class="exhibit-head">
+    <span class="exhibit-tag">EXHIBIT 1 · POLICIES</span>
+    <h2 class="exhibit-title">{{ policies|length }} policies defined</h2>
+    <p class="exhibit-sub">Advisory = surface in dashboard. Hard = block creation via webhook / IaC plugin.</p>
+  </div>
+
+  <div class="policy-grid">
+    {% for p in policies %}
+    <div class="policy-card {% if not p.enabled %}policy-off{% endif %}">
+      <div class="policy-head">
+        <span class="policy-type">{{ p.type|replace('_', ' ')|upper }}</span>
+        {% if p.enabled %}
+          {% if p.enforcement == 'hard' %}<span class="conf conf-high">HARD</span>
+          {% else %}<span class="conf conf-medium">ADVISORY</span>{% endif %}
+        {% else %}
+          <span class="conf conf-low">DISABLED</span>
+        {% endif %}
+      </div>
+      <h3>{{ p.name }}</h3>
+      <p>{{ p.description }}</p>
+      <div class="policy-foot">
+        <span class="muted small mono">{{ by_policy.get(p.id, [])|length }} open violations</span>
+        <span class="muted small mono">·</span>
+        <span class="muted small mono">{{ format_money(by_policy.get(p.id, [])|sum(attribute='est_cost_usd')) }}/mo waste</span>
+        {% if request.state.current_user and request.state.current_user.role != 'viewer' %}
+        <form method="post" action="/constraints/{{ p.id }}/delete" class="inline-form policy-del"
+              onsubmit="return confirm('Delete policy {{ p.name }}?');">
+          <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="exhibit">
+  <div class="exhibit-head">
+    <span class="exhibit-tag">EXHIBIT 2 · VIOLATIONS</span>
+    <h2 class="exhibit-title">Open violations — top {{ violations|length }} by waste</h2>
+    <p class="exhibit-sub">Sorted by estimated monthly waste. Mark in-progress when someone owns it; fixed when the resource is gone.</p>
+  </div>
+
+  <table class="data-table tight">
+    <thead>
+      <tr>
+        <th>Resource</th>
+        <th>Policy</th>
+        <th>Cloud · Region</th>
+        <th>Owner</th>
+        <th class="num">Age</th>
+        <th class="num">$/mo waste</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for v in violations %}
+      <tr>
+        <td>
+          <strong class="mono small">{{ v.resource_id }}</strong>
+          <div class="muted small">{{ v.resource_type }} · {{ v.service }}{% if v.notes %} · {{ v.notes }}{% endif %}</div>
+        </td>
+        <td>
+          {% set p = v.constraint %}
+          <span class="pill pill-csv">{{ p.type|replace('_', ' ') if p else '—' }}</span>
+          <div class="muted small">{{ p.name if p else '' }}</div>
+        </td>
+        <td><span class="cloud-pill cloud-{{ v.cloud }}">{{ v.cloud|upper }}</span> <span class="muted small">· {{ v.region or '—' }}</span></td>
+        <td class="mono small">{{ v.owner or '—' }}</td>
+        <td class="num mono">{{ v.age_days }}d</td>
+        <td class="num mono" style="color: var(--danger); font-weight: 700;">{{ format_money(v.est_cost_usd) }}</td>
+        <td>
+          <form method="post" action="/violations/{{ v.id }}/status" class="inline-form">
+            <select name="status" onchange="this.form.submit()" class="anomaly-status">
+              {% for s in ['open', 'in_progress', 'fixed', 'allowed'] %}
+              <option value="{{ s }}" {% if v.status == s %}selected{% endif %}>{{ s|replace('_', ' ') }}</option>
+              {% endfor %}
+            </select>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+{% endblock %}

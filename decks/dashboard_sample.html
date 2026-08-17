@@ -1,0 +1,969 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>devkraft.ai · baseline · acme-prod</title>
+<link rel="preconnect" href="https://api.fontshare.com" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700,900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #07120d; --surface: #0b1c14; --surface-2: #0f2419; --surface-3: #143025;
+    --line: #1a3a2b; --line-2: #265240; --line-soft: #112620;
+    --lime: #5ee4a4; --emerald: #05a364; --amber: #ffba6a; --coral: #ff8a5c; --red: #ff5e5e; --violet: #b59cff; --sky: #6cbef0;
+    --text: #e8efe9; --text-2: #b5c2bb; --text-3: #8da59a; --muted: #6e8780; --muted-2: #4a5b54;
+    --sans: 'Satoshi', -apple-system, sans-serif;
+    --mono: 'Space Mono', ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); }
+  body {
+    font-family: var(--sans);
+    color: var(--text);
+    background:
+      radial-gradient(1200px 800px at 10% -20%, rgba(94,228,164,0.06), transparent 50%),
+      radial-gradient(800px 600px at 110% 110%, rgba(255,186,106,0.04), transparent 55%),
+      var(--bg);
+    width: 1600px; min-height: 1320px;
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* ===== APP CHROME — top bar with breadcrumb, tabs, user ===== */
+  .chrome-top {
+    display: flex; align-items: center; gap: 16px;
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(7,18,13,0.7);
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .brand-mini {
+    font-family: var(--sans); font-weight: 900; font-size: 17px;
+    letter-spacing: -0.04em; flex-shrink: 0;
+  }
+  .brand-mini .ai { color: var(--lime); }
+  .crumb {
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+    display: flex; align-items: center; gap: 6px;
+    white-space: nowrap; flex-shrink: 0;
+  }
+  .crumb b { color: var(--text); font-weight: 700; }
+  .crumb .sep { color: var(--muted-2); }
+  .crumb .acct {
+    background: rgba(94,228,164,0.08); color: var(--lime);
+    padding: 2px 7px; border-radius: 4px; border: 1px solid rgba(94,228,164,0.18);
+    font-size: 10px; margin-left: 4px; white-space: nowrap;
+  }
+  .chrome-tabs {
+    display: flex; gap: 1px; margin-left: 4px;
+    font-family: var(--sans); font-size: 12px;
+    flex-shrink: 0;
+  }
+  .chrome-tab {
+    padding: 5px 10px; color: var(--text-3); border-radius: 5px;
+    cursor: pointer; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .chrome-tab.on { color: var(--text); background: rgba(255,255,255,0.04); }
+  .chrome-tab .count {
+    font-family: var(--mono); font-size: 9.5px;
+    background: var(--line-2); color: var(--text-2);
+    padding: 1px 5px; border-radius: 3px; line-height: 1.2;
+  }
+  .chrome-tab.on .pulse {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--lime); box-shadow: 0 0 8px var(--lime);
+    display: inline-block;
+  }
+  .chrome-right {
+    margin-left: auto; display: flex; gap: 10px; align-items: center;
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+    flex-shrink: 0;
+  }
+  .chrome-search {
+    background: rgba(0,0,0,0.4); border: 1px solid var(--line);
+    padding: 4px 8px 4px 10px; border-radius: 6px;
+    display: flex; align-items: center; gap: 8px;
+    color: var(--text-3); font-size: 11px;
+    width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .chrome-search .ph {
+    flex: 1; overflow: hidden; text-overflow: ellipsis;
+  }
+  .chrome-search .kbd {
+    background: var(--surface-3); padding: 1px 5px; border-radius: 3px;
+    font-family: var(--mono); font-size: 9.5px; color: var(--text-2);
+    border: 1px solid var(--line-2); flex-shrink: 0;
+  }
+  .chrome-avatar {
+    width: 24px; height: 24px; border-radius: 50%;
+    background: linear-gradient(135deg, #5ee4a4, #05a364);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-family: var(--sans); font-weight: 700; font-size: 10.5px; color: var(--bg);
+    flex-shrink: 0;
+  }
+
+  /* ===== Filter bar ===== */
+  .filter-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 24px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(0,0,0,0.15);
+    font-family: var(--mono); font-size: 11px;
+  }
+  .chip {
+    padding: 4px 10px; border-radius: 99px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    color: var(--text-2);
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px;
+  }
+  .chip.on { background: rgba(94,228,164,0.08); border-color: rgba(94,228,164,0.3); color: var(--lime); }
+  .chip .x { color: var(--muted); margin-left: 4px; }
+  .chip .swatch { width: 8px; height: 8px; border-radius: 2px; }
+  .filter-bar .sep { color: var(--muted-2); margin: 0 4px; }
+  .filter-bar .right { margin-left: auto; display: flex; gap: 10px; align-items: center; color: var(--muted); }
+  .filter-bar .refresh::before { content: '↻ '; color: var(--lime); margin-right: 2px; }
+
+  /* ===== MAIN ===== */
+  .main { padding: 18px 24px 24px; }
+
+  /* Title row */
+  .title {
+    display: flex; align-items: baseline; gap: 14px;
+    margin-bottom: 12px;
+  }
+  .title h1 {
+    font-size: 22px; font-weight: 900; letter-spacing: -0.025em;
+  }
+  .title .sub { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .title .sub b { color: var(--text-2); }
+  .title .state {
+    margin-left: auto; display: flex; gap: 10px; align-items: center;
+    font-family: var(--mono); font-size: 11px;
+  }
+  .badge {
+    padding: 2px 8px; border-radius: 4px;
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em;
+  }
+  .badge-locked { background: rgba(94,228,164,0.10); color: var(--lime); border: 1px solid rgba(94,228,164,0.2); }
+  .badge-day { background: var(--surface-3); color: var(--text-2); border: 1px solid var(--line-2); }
+
+  /* ===== KPI STRIP — compact with sparklines ===== */
+  .kpis {
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    gap: 1px; background: var(--line);
+    border: 1px solid var(--line); border-radius: 10px;
+    overflow: hidden; margin-bottom: 16px;
+  }
+  .kpi {
+    background: var(--surface);
+    padding: 14px 18px;
+    display: grid; grid-template-rows: auto 1fr auto;
+    gap: 4px;
+  }
+  .kpi .lbl {
+    font-family: var(--mono); font-size: 10px; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.1em;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .kpi .lbl .delta {
+    font-family: var(--mono); font-size: 10px; font-weight: 700;
+    padding: 1px 6px; border-radius: 3px;
+  }
+  .kpi .lbl .delta.down { background: rgba(94,228,164,0.10); color: var(--lime); }
+  .kpi .lbl .delta.up   { background: rgba(255,138,92,0.10); color: var(--coral); }
+  .kpi .val {
+    font-family: var(--sans); font-weight: 900;
+    font-size: 24px; letter-spacing: -0.03em; line-height: 1.1;
+    margin-top: 4px;
+  }
+  .kpi .val .small { font-size: 0.55em; color: var(--text-3); font-weight: 600; }
+  .kpi .val.lime { color: var(--lime); }
+  .kpi .val.amber { color: var(--amber); }
+  .kpi .foot { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); margin-top: 4px; }
+  .spark { height: 26px; margin-top: 6px; }
+
+  /* ===== BODY GRID ===== */
+  .grid {
+    display: grid; grid-template-columns: 1fr 1fr 1fr;
+    gap: 14px;
+  }
+  .col-wide { grid-column: span 2; }
+  .col { display: flex; flex-direction: column; gap: 14px; }
+
+  /* ===== PANEL ===== */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--line); border-radius: 10px;
+    overflow: hidden;
+  }
+  .ph {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between;
+    background: rgba(0,0,0,0.15);
+  }
+  .ph .left {
+    display: flex; align-items: center; gap: 10px;
+  }
+  .ph .title {
+    font-size: 13px; font-weight: 700; letter-spacing: -0.01em; margin: 0;
+  }
+  .ph .meta {
+    font-family: var(--mono); font-size: 10.5px; color: var(--muted);
+  }
+  .ph .badges { display: flex; gap: 4px; }
+  .ph .b {
+    font-family: var(--mono); font-size: 9.5px; padding: 2px 6px; border-radius: 3px;
+    background: var(--surface-3); color: var(--text-2); border: 1px solid var(--line-2);
+  }
+  .ph .aws { background: rgba(255,153,0,0.08); color: #ff9900; border-color: rgba(255,153,0,0.2); }
+  .ph .azure { background: rgba(0,120,212,0.08); color: #66c0ff; border-color: rgba(0,120,212,0.2); }
+  .ph .gcp { background: rgba(66,133,244,0.08); color: #6cbef0; border-color: rgba(66,133,244,0.2); }
+  .ph .more { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); cursor: pointer; }
+
+  /* ===== TABLE — dense service breakdown ===== */
+  table.cloud {
+    width: 100%; border-collapse: collapse;
+    font-size: 12px;
+  }
+  table.cloud th {
+    text-align: left; padding: 8px 14px;
+    font-family: var(--mono); font-size: 9.5px; font-weight: 700; color: var(--muted);
+    letter-spacing: 0.08em; text-transform: uppercase;
+    border-bottom: 1px solid var(--line);
+    background: rgba(0,0,0,0.2);
+  }
+  table.cloud th.r, table.cloud td.r { text-align: right; }
+  table.cloud td {
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--line-soft);
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  table.cloud tr:last-child td { border-bottom: none; }
+  table.cloud td.svc { font-weight: 700; color: var(--text); font-size: 12.5px; }
+  table.cloud td.svc .qual { font-weight: 400; color: var(--muted); font-size: 10.5px; margin-left: 4px; }
+  table.cloud td.num { font-family: var(--mono); color: var(--text); font-variant-numeric: tabular-nums; font-size: 12px; }
+  table.cloud td.pct { font-family: var(--mono); color: var(--text-3); font-size: 11px; }
+  table.cloud td.tag .t {
+    display: inline-block; font-family: var(--mono); font-size: 9.5px;
+    padding: 1px 6px; border-radius: 3px;
+  }
+  table.cloud td.tag .t.flag { background: rgba(255,138,92,0.10); color: var(--coral); border: 1px solid rgba(255,138,92,0.2); }
+  table.cloud td.tag .t.opt { background: rgba(94,228,164,0.10); color: var(--lime); border: 1px solid rgba(94,228,164,0.2); }
+  table.cloud td.tag .t.idle { background: rgba(255,186,106,0.10); color: var(--amber); border: 1px solid rgba(255,186,106,0.2); }
+  table.cloud td.tag .t.ok { background: var(--surface-3); color: var(--text-3); border: 1px solid var(--line-2); }
+  table.cloud td.tag .t.queued { background: rgba(108,190,240,0.10); color: var(--sky); border: 1px solid rgba(108,190,240,0.2); }
+  table.cloud tr:hover td { background: rgba(255,255,255,0.015); }
+  table.cloud td.delta { font-family: var(--mono); font-size: 10.5px; font-weight: 700; }
+  table.cloud td.delta.up { color: var(--coral); }
+  table.cloud td.delta.down { color: var(--lime); }
+  table.cloud td.delta.flat { color: var(--text-3); }
+  table.cloud .sparkcell { width: 60px; padding: 6px 8px; }
+  .totals-row {
+    background: rgba(0,0,0,0.2) !important;
+    border-top: 1px solid var(--line) !important;
+  }
+  .totals-row td { font-family: var(--mono); font-size: 11px; color: var(--text-3); font-weight: 700; }
+  .totals-row td.num { color: var(--text); }
+
+  /* ===== Chart panel (smaller) ===== */
+  .chart-body { padding: 14px 18px 18px; }
+
+  /* ===== Lever table — compact ===== */
+  .lever-tbl { width: 100%; border-collapse: collapse; }
+  .lever-tbl tr td { padding: 10px 16px; border-bottom: 1px solid var(--line-soft); }
+  .lever-tbl tr:last-child td { border-bottom: none; }
+  .lever-tbl .lnum { font-family: var(--mono); font-size: 10px; color: var(--lime); letter-spacing: 0.1em; }
+  .lever-tbl .lname { font-size: 12.5px; font-weight: 700; color: var(--text); }
+  .lever-tbl .lpct {
+    font-family: var(--mono); font-size: 11px; color: var(--text-2);
+    text-align: right;
+  }
+  .lever-tbl .lamt { font-family: var(--mono); font-size: 13px; color: var(--lime); font-weight: 700; text-align: right; }
+  .lever-tbl .lbar {
+    width: 100%; height: 3px; background: var(--line-soft); border-radius: 99px;
+    overflow: hidden; margin-top: 6px;
+  }
+  .lever-tbl .lbar .fill { height: 100%; background: linear-gradient(90deg, var(--lime), var(--emerald)); }
+
+  /* ===== Activity feed ===== */
+  .feed { padding: 0; }
+  .feed-item {
+    display: grid; grid-template-columns: auto 1fr auto; gap: 10px;
+    padding: 10px 16px; border-bottom: 1px solid var(--line-soft);
+    align-items: start;
+  }
+  .feed-item:last-child { border-bottom: none; }
+  .feed-icon {
+    width: 22px; height: 22px; border-radius: 6px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 10px; font-weight: 700;
+    margin-top: 2px;
+  }
+  .fi-x { background: rgba(94,228,164,0.10); color: var(--lime); }
+  .fi-g { background: rgba(255,186,106,0.10); color: var(--amber); }
+  .fi-r { background: rgba(255,138,92,0.10); color: var(--coral); }
+  .fi-b { background: rgba(108,190,240,0.10); color: var(--sky); }
+  .fi-i { background: rgba(181,156,255,0.10); color: var(--violet); }
+  .feed-body { font-size: 12px; line-height: 1.4; color: var(--text-2); }
+  .feed-body b { color: var(--text); font-weight: 700; }
+  .feed-body .acc { color: var(--lime); }
+  .feed-body .who { font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin-left: 6px; }
+  .feed-time { font-family: var(--mono); font-size: 10px; color: var(--muted); white-space: nowrap; }
+
+  /* ===== Queue list ===== */
+  .queue-item {
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .queue-item:last-child { border-bottom: none; }
+  .qrow { display: flex; gap: 8px; align-items: center; font-size: 12px; }
+  .qstate {
+    width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+  }
+  .qs-flight { background: var(--lime); box-shadow: 0 0 8px var(--lime); }
+  .qs-queued { background: var(--sky); }
+  .qs-block  { background: var(--coral); }
+  .qs-ok     { background: var(--muted-2); }
+  .qtitle { font-weight: 700; color: var(--text); flex: 1; }
+  .qmeta { font-family: var(--mono); font-size: 10px; color: var(--muted); margin-top: 3px; padding-left: 15px; display: flex; gap: 10px; }
+  .qmeta .save { color: var(--lime); font-weight: 700; }
+  .qmeta .own { color: var(--text-3); }
+  .qmeta .est { color: var(--text-3); }
+
+  /* ===== Insight callout ===== */
+  .ai-callout {
+    margin: 14px 16px;
+    background: rgba(94,228,164,0.06);
+    border-left: 3px solid var(--lime);
+    border-radius: 0 8px 8px 0;
+    padding: 12px 14px;
+  }
+  .ai-callout .who {
+    font-family: var(--mono); font-size: 9.5px; color: var(--lime);
+    letter-spacing: 0.12em; text-transform: uppercase;
+  }
+  .ai-callout p { font-size: 12.5px; color: var(--text); line-height: 1.55; margin-top: 4px; }
+  .ai-callout p b { color: var(--lime); }
+  .ai-callout p .a { color: var(--amber); font-weight: 700; }
+  .ai-callout p .num { font-family: var(--mono); }
+
+  /* ===== Status footer ===== */
+  .statbar {
+    margin-top: 14px;
+    display: flex; align-items: center; gap: 16px;
+    padding: 8px 18px;
+    background: rgba(0,0,0,0.4); border: 1px solid var(--line);
+    border-radius: 8px;
+    font-family: var(--mono); font-size: 10.5px; color: var(--text-3);
+  }
+  .statbar .live::before { content: '●'; color: var(--lime); margin-right: 5px; }
+  .statbar .ro { color: var(--amber); }
+  .statbar .ro::before { content: '⊘'; margin-right: 4px; }
+  .statbar .sep { color: var(--muted-2); }
+  .statbar .right { margin-left: auto; color: var(--muted); }
+
+  /* ===== AI-spend mini panel ===== */
+  .ai-mini { padding: 14px 16px; }
+  .ai-mini .ai-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 0; border-bottom: 1px solid var(--line-soft);
+    font-size: 12px;
+  }
+  .ai-mini .ai-row:last-child { border-bottom: none; }
+  .ai-mini .who { color: var(--text-2); }
+  .ai-mini .who .m { font-family: var(--mono); font-size: 10.5px; color: var(--muted); display: block; margin-top: 1px; }
+  .ai-mini .v { font-family: var(--mono); font-weight: 700; color: var(--text); text-align: right; }
+  .ai-mini .v .pct { font-size: 10px; color: var(--text-3); display: block; font-weight: 400; margin-top: 1px; }
+</style>
+</head>
+<body>
+
+<!-- ===== APP CHROME ===== -->
+<div class="chrome-top">
+  <div class="brand-mini">devkraft<span class="ai">.ai</span></div>
+  <div class="crumb">
+    <span>orgs</span><span class="sep">/</span>
+    <b>acme-platform</b><span class="sep">/</span>
+    <b>acme-prod</b>
+    <span class="acct">3 clouds · 6 acc</span>
+  </div>
+  <div class="chrome-tabs">
+    <div class="chrome-tab on"><span class="pulse"></span>Overview</div>
+    <div class="chrome-tab">Bills <span class="count">14</span></div>
+    <div class="chrome-tab">Utilisation</div>
+    <div class="chrome-tab">Optimisations <span class="count">41</span></div>
+    <div class="chrome-tab">Gateway</div>
+    <div class="chrome-tab">Reports</div>
+  </div>
+  <div class="chrome-right">
+    <div class="chrome-search"><span class="ph">search resources, owners…</span><span class="kbd">⌘K</span></div>
+    <span class="chrome-avatar">AS</span>
+  </div>
+</div>
+
+<!-- ===== FILTER BAR ===== -->
+<div class="filter-bar">
+  <span class="chip on">last 14 days <span class="x">×</span></span>
+  <span class="sep">·</span>
+  <span class="chip"><span class="swatch" style="background:#ff9900"></span>AWS</span>
+  <span class="chip"><span class="swatch" style="background:#0078d4"></span>Azure</span>
+  <span class="chip"><span class="swatch" style="background:#4285f4"></span>GCP</span>
+  <span class="sep">·</span>
+  <span class="chip">env: prod, staging</span>
+  <span class="chip">team: all</span>
+  <span class="chip">tag: cost-center=*</span>
+  <span class="right">
+    <span class="refresh">refreshed 4m 22s ago</span>
+    <span class="sep">·</span>
+    <span>auto-refresh on</span>
+  </span>
+</div>
+
+<!-- ===== MAIN ===== -->
+<div class="main">
+
+  <div class="title">
+    <h1>Baseline · Day 14 of 14.</h1>
+    <span class="sub">period <b>May 4 → May 18, 2026</b> · 14d trailing · normalised to monthly run-rate</span>
+    <div class="state">
+      <span class="badge badge-locked">baseline locked</span>
+      <span class="badge badge-day">D14 / D14</span>
+    </div>
+  </div>
+
+  <!-- ===== KPI STRIP ===== -->
+  <div class="kpis">
+    <div class="kpi">
+      <div class="lbl"><span>// BASELINE SPEND</span><span class="delta down">−3.1%</span></div>
+      <div class="val">$248,141.78</div>
+      <div class="foot">vs prior month $256,028.40</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl"><span>// IDENTIFIED SAVINGS</span><span class="delta down">12.4%</span></div>
+      <div class="val lime">$30,769.21<span class="small"> / mo</span></div>
+      <div class="foot">within 10–15% band · contractual</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl"><span>// OPTIMISATIONS</span><span class="delta">23/41</span></div>
+      <div class="val">$18,420<span class="small"> shipped</span></div>
+      <div class="foot">12 in-flight · 6 awaiting approval</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl"><span>// AI SPEND</span><span class="delta up">+8.2%</span></div>
+      <div class="val amber">$14,210.62<span class="small"> / mo</span></div>
+      <div class="foot">5.7% of bill · 4 providers · gateway-routed</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl"><span>// HYGIENE</span><span class="delta">82/100</span></div>
+      <div class="val">$3,420.41<span class="small"> untagged</span></div>
+      <div class="foot">1.4% · 47 resources missing cost-center</div>
+    </div>
+  </div>
+
+  <!-- ===== BODY GRID ===== -->
+  <div class="grid">
+
+    <!-- ============= COLUMN 1+2: PER-CLOUD BREAKDOWN ============= -->
+    <div class="col col-wide">
+      <!-- ===== AWS ===== -->
+      <div class="panel">
+        <div class="ph">
+          <div class="left">
+            <h3 class="title">AWS</h3>
+            <span class="badges"><span class="b aws">us-east-1</span><span class="b aws">us-west-2</span><span class="b aws">eu-west-1</span></span>
+            <span class="meta">account 129…807747 · 3 linked · 1,842 line items</span>
+          </div>
+          <div class="ph .badges">
+            <span class="more" style="font-family: var(--mono); font-size: 10.5px; color: var(--text-3);">$172,438.91 <span style="color: var(--lime); margin-left:6px;">⌃</span></span>
+          </div>
+        </div>
+        <table class="cloud">
+          <thead>
+            <tr>
+              <th style="width: 28%">Service</th>
+              <th class="r" style="width: 13%">Cost / mo</th>
+              <th class="r" style="width: 6%">%</th>
+              <th class="r" style="width: 8%">MoM</th>
+              <th class="sparkcell">14d trend</th>
+              <th class="r" style="width: 14%">Owner / team</th>
+              <th>Flag</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="svc">Amazon EC2 <span class="qual">· 184 instances</span></td>
+                <td class="r num">$78,418.40</td><td class="r pct">45.5%</td>
+                <td class="r delta up">+4.2%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,16 6,14 12,15 18,12 24,11 30,10 36,12 42,9 48,8 54,7 60,6" fill="none" stroke="#ff8a5c" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">platform-core</td>
+                <td class="tag"><span class="t flag">22 idle</span></td></tr>
+
+            <tr><td class="svc">Amazon RDS <span class="qual">· 12 db</span></td>
+                <td class="r num">$32,118.50</td><td class="r pct">18.6%</td>
+                <td class="r delta flat">+0.8%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,11 8,12 16,10 24,11 32,10 40,11 48,9 56,10 60,10" fill="none" stroke="#8da59a" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">data-platform</td>
+                <td class="tag"><span class="t opt">RI sized</span></td></tr>
+
+            <tr><td class="svc">VPC / NAT data <span class="qual">· 4.8 TB</span></td>
+                <td class="r num">$14,820.12</td><td class="r pct">8.6%</td>
+                <td class="r delta up">+38.4%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,17 8,15 16,13 24,10 32,11 40,7 48,5 56,4 60,3" fill="none" stroke="#ff5e5e" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">network</td>
+                <td class="tag"><span class="t flag">spike</span></td></tr>
+
+            <tr><td class="svc">Amazon S3 <span class="qual">· 62 TB</span></td>
+                <td class="r num">$14,210.00</td><td class="r pct">8.2%</td>
+                <td class="r delta down">−2.1%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,10 8,11 16,10 24,12 32,11 40,12 48,13 56,13 60,14" fill="none" stroke="#5ee4a4" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">data-platform</td>
+                <td class="tag"><span class="t idle">Std-tier</span></td></tr>
+
+            <tr><td class="svc">Amazon EKS <span class="qual">· 3 clusters</span></td>
+                <td class="r num">$8,440.25</td><td class="r pct">4.9%</td>
+                <td class="r delta down">−3.4%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,9 8,10 16,11 24,11 32,12 40,12 48,13 56,13 60,14" fill="none" stroke="#5ee4a4" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">platform-core</td>
+                <td class="tag"><span class="t ok">healthy</span></td></tr>
+
+            <tr><td class="svc">CloudWatch <span class="qual">· logs+metrics</span></td>
+                <td class="r num">$6,140.18</td><td class="r pct">3.6%</td>
+                <td class="r delta up">+18.7%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,14 8,13 16,11 24,10 32,8 40,7 48,6 56,5 60,4" fill="none" stroke="#ffba6a" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">sre</td>
+                <td class="tag"><span class="t flag">retention</span></td></tr>
+
+            <tr><td class="svc">ElastiCache <span class="qual">· 6 nodes</span></td>
+                <td class="r num">$5,820.10</td><td class="r pct">3.4%</td>
+                <td class="r delta flat">+0.2%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,11 8,11 16,11 24,11 32,11 40,11 48,11 56,11 60,11" fill="none" stroke="#8da59a" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">platform-core</td>
+                <td class="tag"><span class="t queued">RN queued</span></td></tr>
+
+            <tr><td class="svc">Bedrock <span class="qual">· Claude 3.5</span></td>
+                <td class="r num">$2,418.20</td><td class="r pct">1.4%</td>
+                <td class="r delta up">+12.0%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,14 8,13 16,12 24,11 32,9 40,8 48,7 56,6 60,5" fill="none" stroke="#b59cff" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">ml-platform</td>
+                <td class="tag"><span class="t ok">via gw</span></td></tr>
+
+            <tr><td class="svc" style="color: var(--muted); font-weight: 400;">+ 11 more services</td>
+                <td class="r num" style="color: var(--text-3);">$10,053.16</td>
+                <td class="r pct">5.8%</td><td></td><td></td><td></td><td></td></tr>
+
+            <tr class="totals-row">
+              <td>AWS total</td>
+              <td class="r num">$172,438.91</td>
+              <td class="r pct">100%</td>
+              <td class="r" style="color: var(--coral);">+2.4%</td>
+              <td></td>
+              <td class="r" style="color: var(--text-3);">6 teams</td>
+              <td class="tag"><span class="t flag">3 alerts</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- ===== AZURE ===== -->
+      <div class="panel">
+        <div class="ph">
+          <div class="left">
+            <h3 class="title">Azure</h3>
+            <span class="badges"><span class="b azure">eastus</span><span class="b azure">westeurope</span></span>
+            <span class="meta">subscription 00000000…0abc · 2 linked · 612 line items</span>
+          </div>
+          <div>
+            <span class="more" style="font-family: var(--mono); font-size: 10.5px; color: var(--text-3);">$61,492.47</span>
+          </div>
+        </div>
+        <table class="cloud">
+          <thead>
+            <tr>
+              <th style="width: 28%">Service</th>
+              <th class="r" style="width: 13%">Cost / mo</th>
+              <th class="r" style="width: 6%">%</th>
+              <th class="r" style="width: 8%">MoM</th>
+              <th class="sparkcell">14d trend</th>
+              <th class="r" style="width: 14%">Owner / team</th>
+              <th>Flag</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="svc">Virtual Machines <span class="qual">· 48 vm</span></td>
+                <td class="r num">$28,448.10</td><td class="r pct">46.3%</td>
+                <td class="r delta up">+5.4%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,14 8,13 16,12 24,11 32,9 40,8 48,7 56,6 60,5" fill="none" stroke="#ff8a5c" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">eu-platform</td>
+                <td class="tag"><span class="t flag">AHB unused</span></td></tr>
+
+            <tr><td class="svc">Azure SQL Database <span class="qual">· 8 db</span></td>
+                <td class="r num">$9,842.30</td><td class="r pct">16.0%</td>
+                <td class="r delta down">−1.8%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,11 8,12 16,11 24,12 32,11 40,12 48,11 56,12 60,12" fill="none" stroke="#5ee4a4" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">data-platform</td>
+                <td class="tag"><span class="t opt">RI on</span></td></tr>
+
+            <tr><td class="svc">Storage <span class="qual">· Premium SSD 4.2 TB</span></td>
+                <td class="r num">$7,210.18</td><td class="r pct">11.7%</td>
+                <td class="r delta flat">+0.6%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,11 8,11 16,11 24,11 32,11 40,11 48,11 56,11 60,11" fill="none" stroke="#8da59a" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">eu-platform</td>
+                <td class="tag"><span class="t idle">over-prov</span></td></tr>
+
+            <tr><td class="svc">Application Gateway <span class="qual">· v2 · 3</span></td>
+                <td class="r num">$4,120.65</td><td class="r pct">6.7%</td>
+                <td class="r delta flat">+0.1%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,11 8,11 16,11 24,11 32,11 40,11 48,11 56,11 60,11" fill="none" stroke="#8da59a" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">network</td>
+                <td class="tag"><span class="t ok">healthy</span></td></tr>
+
+            <tr><td class="svc">AKS <span class="qual">· 2 clusters</span></td>
+                <td class="r num">$3,842.10</td><td class="r pct">6.2%</td>
+                <td class="r delta down">−4.1%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,9 8,10 16,11 24,12 32,12 40,13 48,13 56,14 60,14" fill="none" stroke="#5ee4a4" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">platform-core</td>
+                <td class="tag"><span class="t queued">spot pool</span></td></tr>
+
+            <tr><td class="svc">Log Analytics</td>
+                <td class="r num">$2,840.41</td><td class="r pct">4.6%</td>
+                <td class="r delta up">+22.0%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,15 8,13 16,12 24,10 32,8 40,7 48,5 56,4 60,3" fill="none" stroke="#ff5e5e" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">sre</td>
+                <td class="tag"><span class="t flag">spike</span></td></tr>
+
+            <tr><td class="svc">Azure OpenAI <span class="qual">· gpt-4o</span></td>
+                <td class="r num">$2,144.62</td><td class="r pct">3.5%</td>
+                <td class="r delta up">+9.7%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,13 8,12 16,12 24,11 32,10 40,9 48,8 56,7 60,7" fill="none" stroke="#b59cff" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">ml-platform</td>
+                <td class="tag"><span class="t ok">via gw</span></td></tr>
+
+            <tr><td class="svc" style="color: var(--muted); font-weight: 400;">+ 8 more services</td>
+                <td class="r num" style="color: var(--text-3);">$3,044.11</td>
+                <td class="r pct">5.0%</td><td></td><td></td><td></td><td></td></tr>
+
+            <tr class="totals-row">
+              <td>Azure total</td>
+              <td class="r num">$61,492.47</td>
+              <td class="r pct">100%</td>
+              <td class="r" style="color: var(--coral);">+1.8%</td>
+              <td></td>
+              <td class="r" style="color: var(--text-3);">4 teams</td>
+              <td class="tag"><span class="t flag">2 alerts</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- ===== GCP ===== -->
+      <div class="panel">
+        <div class="ph">
+          <div class="left">
+            <h3 class="title">Google Cloud</h3>
+            <span class="badges"><span class="b gcp">us-central1</span><span class="b gcp">europe-west4</span></span>
+            <span class="meta">project acme-prod-data · 1 linked · 318 line items</span>
+          </div>
+          <div>
+            <span class="more" style="font-family: var(--mono); font-size: 10.5px; color: var(--text-3);">$14,210.40</span>
+          </div>
+        </div>
+        <table class="cloud">
+          <thead>
+            <tr>
+              <th style="width: 28%">Service</th>
+              <th class="r" style="width: 13%">Cost / mo</th>
+              <th class="r" style="width: 6%">%</th>
+              <th class="r" style="width: 8%">MoM</th>
+              <th class="sparkcell">14d trend</th>
+              <th class="r" style="width: 14%">Owner / team</th>
+              <th>Flag</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="svc">Compute Engine <span class="qual">· 14 vm</span></td>
+                <td class="r num">$7,842.18</td><td class="r pct">55.2%</td>
+                <td class="r delta flat">−0.4%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,11 8,11 16,11 24,11 32,11 40,11 48,11 56,11 60,11" fill="none" stroke="#8da59a" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">data-platform</td>
+                <td class="tag"><span class="t queued">N1→T2D</span></td></tr>
+
+            <tr><td class="svc">BigQuery <span class="qual">· on-demand</span></td>
+                <td class="r num">$2,842.40</td><td class="r pct">20.0%</td>
+                <td class="r delta up">+14.2%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,15 8,14 16,12 24,10 32,9 40,7 48,6 56,5 60,4" fill="none" stroke="#ff5e5e" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">data-platform</td>
+                <td class="tag"><span class="t flag">slot? plan</span></td></tr>
+
+            <tr><td class="svc">Cloud Storage <span class="qual">· Std 18 TB</span></td>
+                <td class="r num">$1,420.65</td><td class="r pct">10.0%</td>
+                <td class="r delta down">−2.8%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,10 8,11 16,12 24,12 32,13 40,13 48,14 56,14 60,15" fill="none" stroke="#5ee4a4" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">data-platform</td>
+                <td class="tag"><span class="t opt">Coldline</span></td></tr>
+
+            <tr><td class="svc">Cloud SQL <span class="qual">· 3 db</span></td>
+                <td class="r num">$1,210.18</td><td class="r pct">8.5%</td>
+                <td class="r delta flat">+0.6%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,11 8,11 16,11 24,11 32,11 40,11 48,11 56,11 60,11" fill="none" stroke="#8da59a" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">data-platform</td>
+                <td class="tag"><span class="t ok">healthy</span></td></tr>
+
+            <tr><td class="svc">Cloud Run + Functions</td>
+                <td class="r num">$480.20</td><td class="r pct">3.4%</td>
+                <td class="r delta down">−6.4%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,9 8,10 16,11 24,12 32,13 40,13 48,14 56,15 60,15" fill="none" stroke="#5ee4a4" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">ml-platform</td>
+                <td class="tag"><span class="t ok">gen2</span></td></tr>
+
+            <tr><td class="svc">Vertex AI <span class="qual">· Gemini 2.5</span></td>
+                <td class="r num">$320.79</td><td class="r pct">2.3%</td>
+                <td class="r delta up">+41.0%</td>
+                <td class="sparkcell"><svg width="60" height="22" viewBox="0 0 60 22"><polyline points="0,17 8,15 16,12 24,9 32,7 40,5 48,4 56,3 60,2" fill="none" stroke="#b59cff" stroke-width="1.5"/></svg></td>
+                <td class="r" style="color: var(--text-2);">ml-platform</td>
+                <td class="tag"><span class="t flag">growth</span></td></tr>
+
+            <tr><td class="svc" style="color: var(--muted); font-weight: 400;">+ 6 more services</td>
+                <td class="r num" style="color: var(--text-3);">$94.00</td>
+                <td class="r pct">0.6%</td><td></td><td></td><td></td><td></td></tr>
+
+            <tr class="totals-row">
+              <td>GCP total</td>
+              <td class="r num">$14,210.40</td>
+              <td class="r pct">100%</td>
+              <td class="r" style="color: var(--coral);">+1.1%</td>
+              <td></td>
+              <td class="r" style="color: var(--text-3);">3 teams</td>
+              <td class="tag"><span class="t flag">1 alert</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ============= COLUMN 3: SIDEBAR ============= -->
+    <div class="col">
+      <!-- Savings chart -->
+      <div class="panel">
+        <div class="ph">
+          <div class="left">
+            <h3 class="title">Savings vs. baseline</h3>
+            <span class="meta">14d · normalised /mo</span>
+          </div>
+          <div class="ph .badges">
+            <span class="more" style="color: var(--lime);">−$30,769/mo</span>
+          </div>
+        </div>
+        <div class="chart-body">
+          <svg viewBox="0 0 360 160" width="100%" height="160" preserveAspectRatio="none" style="display:block">
+            <line x1="30" y1="20" x2="30" y2="140" stroke="#1a3a2b" stroke-width="1"/>
+            <line x1="30" y1="140" x2="350" y2="140" stroke="#1a3a2b" stroke-width="1"/>
+            <line x1="30" y1="60" x2="350" y2="60" stroke="#143025" stroke-width="1" stroke-dasharray="3,4"/>
+            <line x1="30" y1="100" x2="350" y2="100" stroke="#143025" stroke-width="1" stroke-dasharray="3,4"/>
+
+            <text x="26" y="64" text-anchor="end" fill="#6e8780" font-family="Space Mono" font-size="8">260</text>
+            <text x="26" y="104" text-anchor="end" fill="#6e8780" font-family="Space Mono" font-size="8">240</text>
+            <text x="26" y="144" text-anchor="end" fill="#6e8780" font-family="Space Mono" font-size="8">220</text>
+
+            <line x1="30" y1="70" x2="350" y2="70" stroke="#4a5b54" stroke-width="1.5" stroke-dasharray="6,4"/>
+            <text x="34" y="66" fill="#6e8780" font-family="Space Mono" font-size="8">baseline · $248K</text>
+
+            <line x1="30" y1="92" x2="350" y2="92" stroke="#ffba6a" stroke-width="1" stroke-dasharray="3,3" opacity="0.5"/>
+            <text x="280" y="89" fill="#ffba6a" font-family="Space Mono" font-size="8">10% floor</text>
+
+            <path d="M 30,70 L 60,71 L 90,70 L 120,72 L 150,78 L 180,84 L 210,90 L 240,96 L 270,102 L 300,107 L 330,112 L 350,114
+                     L 350,140 L 30,140 Z" fill="url(#savingsGrad2)" opacity="0.4"/>
+            <path d="M 30,70 L 60,71 L 90,70 L 120,72 L 150,78 L 180,84 L 210,90 L 240,96 L 270,102 L 300,107 L 330,112 L 350,114"
+                  fill="none" stroke="#5ee4a4" stroke-width="2"/>
+
+            <defs>
+              <linearGradient id="savingsGrad2" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#5ee4a4" stop-opacity="0.6"/>
+                <stop offset="100%" stop-color="#5ee4a4" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+
+            <circle cx="350" cy="114" r="4" fill="#5ee4a4"/>
+            <circle cx="350" cy="114" r="8" fill="#5ee4a4" opacity="0.18"/>
+
+            <text x="30" y="155" fill="#6e8780" font-family="Space Mono" font-size="8">D-14</text>
+            <text x="150" y="155" fill="#6e8780" font-family="Space Mono" font-size="8">D-7</text>
+            <text x="335" y="155" fill="#6e8780" font-family="Space Mono" font-size="8">now</text>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Levers -->
+      <div class="panel">
+        <div class="ph">
+          <div class="left">
+            <h3 class="title">Lever-level tracking</h3>
+            <span class="meta">attribution / month</span>
+          </div>
+          <span class="more" style="color: var(--lime);">$30,769</span>
+        </div>
+        <table class="lever-tbl">
+          <tr><td>
+            <div class="lnum">// LEVER 01</div>
+            <div class="lname">Right-sizing + idle</div>
+            <div class="lbar"><div class="fill" style="width: 88%"></div></div>
+          </td><td><div class="lpct">40.3%</div><div class="lamt">$12,400</div></td></tr>
+          <tr><td>
+            <div class="lnum">// LEVER 02</div>
+            <div class="lname">Commitment + discount</div>
+            <div class="lbar"><div class="fill" style="width: 72%"></div></div>
+          </td><td><div class="lpct">28.6%</div><div class="lamt">$8,800</div></td></tr>
+          <tr><td>
+            <div class="lnum">// LEVER 03</div>
+            <div class="lname">Architectural / config</div>
+            <div class="lbar"><div class="fill" style="width: 56%"></div></div>
+          </td><td><div class="lpct">20.2%</div><div class="lamt">$6,200</div></td></tr>
+          <tr><td>
+            <div class="lnum">// LEVER 04</div>
+            <div class="lname">Best-practice adoption</div>
+            <div class="lbar"><div class="fill" style="width: 32%"></div></div>
+          </td><td><div class="lpct">10.9%</div><div class="lamt">$3,369</div></td></tr>
+        </table>
+      </div>
+
+      <!-- AI insight callout -->
+      <div class="panel">
+        <div class="ph">
+          <div class="left">
+            <h3 class="title">Insights Agent</h3>
+            <span class="meta">2m 04s ago</span>
+          </div>
+          <span class="more">re-run</span>
+        </div>
+        <div class="ai-callout" style="margin: 12px;">
+          <div class="who">// EXEC NARRATIVE</div>
+          <p>Baseline locked at <b class="num">$248,141.78/mo</b>. Levers 01 + 02 alone clear the <span class="a">10% floor</span>. <b>Lever 03</b> (S3 VPC endpoint, NAT consolidation) is ready for week-3 deployment — adds <b class="num">$6,200/mo</b>, no user-visible change.</p>
+        </div>
+      </div>
+
+      <!-- AI providers mini -->
+      <div class="panel">
+        <div class="ph">
+          <div class="left">
+            <h3 class="title">AI spend by provider</h3>
+            <span class="meta">/ gateway · last 14d</span>
+          </div>
+          <span class="more" style="color: var(--amber);">$14,210.62</span>
+        </div>
+        <div class="ai-mini">
+          <div class="ai-row"><div class="who">OpenAI<span class="m">gpt-4o · gpt-4o-mini · o3-mini</span></div><div class="v">$8,210.40<span class="pct">57.8%</span></div></div>
+          <div class="ai-row"><div class="who">Anthropic<span class="m">claude-sonnet-4-6 · haiku-4-5</span></div><div class="v">$4,420.18<span class="pct">31.1%</span></div></div>
+          <div class="ai-row"><div class="who">AWS Bedrock<span class="m">claude-sonnet-4-5 · llama-3-70b</span></div><div class="v">$1,180.62<span class="pct">8.3%</span></div></div>
+          <div class="ai-row"><div class="who">Google AI<span class="m">gemini-2.5-flash</span></div><div class="v">$399.42<span class="pct">2.8%</span></div></div>
+        </div>
+      </div>
+
+      <!-- Optimisation queue -->
+      <div class="panel">
+        <div class="ph">
+          <div class="left">
+            <h3 class="title">Optimisation queue</h3>
+            <span class="meta">12 in-flight · 6 awaiting · 1 blocked</span>
+          </div>
+          <span class="more">view all (41)</span>
+        </div>
+        <div>
+          <div class="queue-item">
+            <div class="qrow"><span class="qstate qs-flight"></span><span class="qtitle">S3 VPC endpoint · us-east-1</span></div>
+            <div class="qmeta"><span class="save">+$6,142/mo</span><span class="own">@k.thakral</span><span class="est">ETA Wed</span></div>
+          </div>
+          <div class="queue-item">
+            <div class="qrow"><span class="qstate qs-flight"></span><span class="qtitle">EC2 m5 → m7g · 22 inst</span></div>
+            <div class="qmeta"><span class="save">+$5,840/mo</span><span class="own">@platform-core</span><span class="est">ETA Thu</span></div>
+          </div>
+          <div class="queue-item">
+            <div class="qrow"><span class="qstate qs-queued"></span><span class="qtitle">1-yr Compute SP · $148K</span></div>
+            <div class="qmeta"><span class="save">+$3,865/mo</span><span class="own">awaiting finance</span><span class="est">May 22</span></div>
+          </div>
+          <div class="queue-item">
+            <div class="qrow"><span class="qstate qs-queued"></span><span class="qtitle">EBS gp2→gp3 · 4.2 TB</span></div>
+            <div class="qmeta"><span class="save">+$840/mo</span><span class="own">awaiting SRE</span><span class="est">May 20</span></div>
+          </div>
+          <div class="queue-item">
+            <div class="qrow"><span class="qstate qs-block"></span><span class="qtitle">Azure VM AHB enable · 12 vm</span></div>
+            <div class="qmeta"><span class="save">+$2,840/mo</span><span class="own" style="color: var(--coral);">blocked · license check</span></div>
+          </div>
+          <div class="queue-item">
+            <div class="qrow"><span class="qstate qs-ok"></span><span class="qtitle">CloudWatch retention 30d</span></div>
+            <div class="qmeta"><span class="save" style="color: var(--text-3);">✓ shipped</span><span class="own">May 16 · @sre</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Activity feed -->
+      <div class="panel">
+        <div class="ph">
+          <div class="left">
+            <h3 class="title">Activity</h3>
+            <span class="meta">14d</span>
+          </div>
+          <span class="more">filter</span>
+        </div>
+        <div class="feed">
+          <div class="feed-item">
+            <div class="feed-icon fi-x">X</div>
+            <div class="feed-body"><b>X-Ray</b> ran on Nov invoice<span class="who">aws · acct …807747</span><br/>8 findings · highest <span class="acc">$6,142/mo</span></div>
+            <div class="feed-time">4m</div>
+          </div>
+          <div class="feed-item">
+            <div class="feed-icon fi-g">G</div>
+            <div class="feed-body"><b>Governance</b> flagged a spike<span class="who">log-analytics · azure</span><br/>+22% MoM · routed to @sre</div>
+            <div class="feed-time">17m</div>
+          </div>
+          <div class="feed-item">
+            <div class="feed-icon fi-i">I</div>
+            <div class="feed-body"><b>Insights</b> drafted variance commentary<span class="who">→ board deck</span></div>
+            <div class="feed-time">1h</div>
+          </div>
+          <div class="feed-item">
+            <div class="feed-icon fi-b">R</div>
+            <div class="feed-body"><b>Reporting</b> shipped sprint tickets<span class="who">→ jira</span><br/>11 tickets · 3 teams</div>
+            <div class="feed-time">2h</div>
+          </div>
+          <div class="feed-item">
+            <div class="feed-icon fi-x">X</div>
+            <div class="feed-body"><b>gp3 sweep</b> completed by @k.thakral<span class="who">aws · ebs</span><br/>baseline saved <span class="acc">$840/mo</span></div>
+            <div class="feed-time">yest</div>
+          </div>
+          <div class="feed-item">
+            <div class="feed-icon fi-r">!</div>
+            <div class="feed-body"><b>Gateway</b> auto-failed over OpenAI → Anthropic<span class="who">429 · 3m 12s</span></div>
+            <div class="feed-time">2d</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Audit footer -->
+  <div class="statbar">
+    <span class="live">agent · live</span>
+    <span class="sep">·</span>
+    <span>read-only scope · billing, env config, usage telemetry, architecture metadata</span>
+    <span class="sep">·</span>
+    <span class="ro">0 write actions</span>
+    <span class="sep">·</span>
+    <span>247 read events captured</span>
+    <span class="right">
+      <span>build 0.2.14</span><span class="sep">·</span>
+      <span>region: eu-west-1 (in-region for acme-prod)</span><span class="sep">·</span>
+      <span>SOC2 type II · ISO 27001</span>
+    </span>
+  </div>
+
+</div>
+
+</body>
+</html>

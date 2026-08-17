@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}Organization settings · CloudFinOps{% endblock %}
+{% block content %}
+
+<section class="hero hero-narrow">
+  <div class="hero-meta">Settings · Organization</div>
+  <h1 class="hero-title">Organization settings</h1>
+  <p class="hero-lede">Manage your workspace name, plan, and team settings.</p>
+</section>
+
+{% if msg %}
+<div style="background:#dcfce7;color:#166534;padding:10px 16px;border-radius:8px;margin-bottom:14px;font-size:13px;">✓ {{ msg }}</div>
+{% endif %}
+{% if error %}
+<div style="background:#fee2e2;color:#991b1b;padding:10px 16px;border-radius:8px;margin-bottom:14px;font-size:13px;">✗ {{ error }}</div>
+{% endif %}
+
+{# ---- Overview KPIs ---- #}
+<section class="kpi-row">
+  <div class="kpi">
+    <span class="kpi-label">Plan</span>
+    <span class="kpi-value" style="font-size:18px;">Free</span>
+    <span class="kpi-foot">cloudfinops.devkraft.ai</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Members</span>
+    <span class="kpi-value">{{ member_count }}</span>
+    <span class="kpi-foot">users in workspace</span>
+  </div>
+  <div class="kpi kpi-accent">
+    <span class="kpi-label">Cloud connections</span>
+    <span class="kpi-value">{{ conn_count }}</span>
+    <span class="kpi-foot">AWS · Azure · GCP</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Your role</span>
+    <span class="kpi-value" style="font-size:18px;">{{ user.role|capitalize }}</span>
+    <span class="kpi-foot">{{ user.email }}</span>
+  </div>
+</section>
+
+{# ---- Workspace name ---- #}
+{% if user.role in ('admin', 'owner') %}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div><span class="exhibit-tag">Workspace</span><h2 class="exhibit-title">Organization details</h2></div>
+  </div>
+  <form method="post" action="/org-settings" style="display:grid;gap:14px;max-width:480px;">
+    <div class="calc-grid" style="grid-template-columns:1fr;">
+      <label class="calc-field">
+        <span>Organization name <span class="req">*</span></span>
+        <input type="text" name="name" value="{{ tenant.name if tenant else '' }}" required placeholder="Acme Corp" />
+      </label>
+      <label class="calc-field">
+        <span>Workspace ID (read-only)</span>
+        <input type="text" value="{{ tenant.slug if tenant else '' }}" disabled style="opacity:.6;cursor:not-allowed;font-family:monospace;" />
+      </label>
+    </div>
+    <div><button type="submit" class="btn btn-primary">Save changes</button></div>
+  </form>
+</section>
+{% endif %}
+
+{# ---- AI / Anthropic API key ---- #}
+{% if user.role in ('admin', 'owner') %}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div><span class="exhibit-tag">AI Assistant</span><h2 class="exhibit-title">Anthropic API key</h2></div>
+    {% if has_anthropic_key %}<span style="font-size:12px;color:var(--ok);font-weight:600;">✓ Key configured</span>{% endif %}
+  </div>
+  <p style="font-size:13px;color:var(--text-2);margin-bottom:14px;">
+    Set your Anthropic API key to enable AI-powered answers in the Assistant. Overrides the server environment variable.
+    The key is stored encrypted and never shown in full after saving.
+  </p>
+  <form method="post" action="/org-settings" style="display:grid;gap:12px;max-width:520px;">
+    <input type="hidden" name="name" value="" />
+    <label class="calc-field">
+      <span>Anthropic API key {% if has_anthropic_key %}<span style="color:var(--ok);">(currently set — paste new to replace)</span>{% endif %}</span>
+      <input type="password" name="anthropic_api_key" placeholder="sk-ant-…" autocomplete="off" />
+    </label>
+    <div style="display:flex;align-items:center;gap:14px;">
+      <button type="submit" class="btn btn-primary">Save key</button>
+      {% if has_anthropic_key %}
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
+        <input type="checkbox" name="clear_anthropic_key" value="1" />
+        Remove key
+      </label>
+      {% endif %}
+    </div>
+  </form>
+</section>
+{% endif %}
+
+{# ---- SMTP email settings ---- #}
+{% if user.role in ('admin', 'owner') %}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div><span class="exhibit-tag">Email</span><h2 class="exhibit-title">SMTP configuration</h2></div>
+  </div>
+  <p style="font-size:13px;color:var(--text-2);margin-bottom:10px;">
+    Configure SMTP via environment variables on the server to enable email delivery for password resets and team invites.
+    Without SMTP, links are logged to the server console and shown on-screen.
+  </p>
+  <div style="background:var(--surface-2);border-radius:6px;padding:12px 16px;font-family:monospace;font-size:12px;color:var(--text-2);line-height:1.8;">
+    SMTP_HOST=smtp.example.com<br/>
+    SMTP_PORT=587<br/>
+    SMTP_USER=you@example.com<br/>
+    SMTP_PASS=yourpassword<br/>
+    SMTP_FROM=noreply@yourorg.com
+  </div>
+</section>
+{% endif %}
+
+{# ---- Plan info ---- #}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div><span class="exhibit-tag">Plan</span><h2 class="exhibit-title">Free plan · Current limits</h2></div>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+    <div style="padding:14px;border:1px solid var(--border);border-radius:8px;">
+      <div style="font-size:12px;color:var(--text-3);margin-bottom:4px;">Cloud connections</div>
+      <div style="font-size:22px;font-weight:700;">{{ conn_count }} <span style="font-size:13px;color:var(--text-3);">/ unlimited</span></div>
+      <div style="font-size:12px;color:var(--ok);">✓ No limit on free plan</div>
+    </div>
+    <div style="padding:14px;border:1px solid var(--border);border-radius:8px;">
+      <div style="font-size:12px;color:var(--text-3);margin-bottom:4px;">Team members</div>
+      <div style="font-size:22px;font-weight:700;">{{ member_count }} <span style="font-size:13px;color:var(--text-3);">/ 5</span></div>
+      <div style="font-size:12px;color:var(--text-3);">Upgrade for unlimited seats</div>
+    </div>
+    <div style="padding:14px;border:1px solid var(--border);border-radius:8px;">
+      <div style="font-size:12px;color:var(--text-3);margin-bottom:4px;">Data retention</div>
+      <div style="font-size:22px;font-weight:700;">6 <span style="font-size:13px;color:var(--text-3);">months</span></div>
+      <div style="font-size:12px;color:var(--text-3);">Pro: 2 years · Enterprise: unlimited</div>
+    </div>
+    <div style="padding:14px;border:1px solid var(--border);border-radius:8px;">
+      <div style="font-size:12px;color:var(--text-3);margin-bottom:4px;">API access</div>
+      <div style="font-size:22px;font-weight:700;">✓</div>
+      <div style="font-size:12px;color:var(--ok);">Included on all plans</div>
+    </div>
+  </div>
+  <div style="margin-top:14px;padding:14px;background:linear-gradient(135deg,#1e3a5f,#0f2d4a);border-radius:8px;color:#fff;display:flex;justify-content:space-between;align-items:center;">
+    <div>
+      <div style="font-weight:700;font-size:15px;">Upgrade to Pro</div>
+      <div style="font-size:12px;opacity:.8;margin-top:2px;">Unlimited members · 2yr retention · Priority support · SSO</div>
+    </div>
+    <span style="background:#fff;color:#1e3a5f;padding:6px 14px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;">Coming soon</span>
+  </div>
+</section>
+
+{# ---- Team members preview ---- #}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div><span class="exhibit-tag">Team</span><h2 class="exhibit-title">Members</h2></div>
+    <a href="/members" class="btn btn-ghost" style="font-size:12px;">Manage members →</a>
+  </div>
+  <p style="font-size:13px;color:var(--text-2);">{{ member_count }} member{{ 's' if member_count != 1 }} in this workspace. <a href="/members">View and manage →</a></p>
+</section>
+
+{# ---- Danger zone (owners only) ---- #}
+{% if user.role == 'owner' %}
+<section class="exhibit" style="border-color:var(--danger);">
+  <div class="exhibit-head">
+    <div><span class="exhibit-tag" style="color:var(--danger);border-color:var(--danger);">Danger zone</span><h2 class="exhibit-title" style="color:var(--danger);">Destructive actions</h2></div>
+  </div>
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--border);">
+    <div>
+      <div style="font-size:13px;font-weight:600;">Delete all cloud connections</div>
+      <div style="font-size:12px;color:var(--text-3);">Removes all connections and stops all billing syncs. Billing history is preserved.</div>
+    </div>
+    <a href="/connections" class="btn btn-ghost" style="color:var(--danger);border-color:var(--danger);font-size:12px;">Manage →</a>
+  </div>
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;margin-top:4px;">
+    <div>
+      <div style="font-size:13px;font-weight:600;">Delete organization</div>
+      <div style="font-size:12px;color:var(--text-3);">Permanently delete the workspace and all data. This cannot be undone.</div>
+    </div>
+    <button class="btn btn-ghost" style="color:var(--danger);border-color:var(--danger);font-size:12px;" onclick="alert('Contact support to delete your organization.')">Delete org</button>
+  </div>
+</section>
+{% endif %}
+
+{% endblock %}

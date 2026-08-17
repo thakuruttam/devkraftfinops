@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}{{ conn.display_name }} · Security · CloudFinOps{% endblock %}
+{% block content %}
+
+<section class="hero hero-narrow">
+  <div class="hero-meta">
+    <a href="/connections" style="color:var(--text-3);text-decoration:none;">Cloud connections</a>
+    · <a href="/connections/{{ conn.id }}" style="color:var(--text-3);text-decoration:none;">{{ conn.display_name }}</a>
+    · Security scan
+  </div>
+  <h1 class="hero-title">
+    <span class="cloud-pill cloud-{{ conn.cloud }}" style="font-size:14px;vertical-align:middle;margin-right:8px;">{{ conn.cloud|upper }}</span>
+    Security posture
+  </h1>
+  <p class="hero-lede">Live security scan of {{ conn.display_name }}. Checks exposure, network rules, IAM, and data security.</p>
+  <div class="hero-actions">
+    <a href="/connections/{{ conn.id }}/security" class="btn btn-primary">↻ Re-scan</a>
+    <a href="/connections/{{ conn.id }}/resources" class="btn btn-ghost">Resources →</a>
+    <a href="/connections/{{ conn.id }}" class="btn btn-ghost">← Billing</a>
+  </div>
+</section>
+
+{% if scan_error %}
+<section class="exhibit">
+  <div class="conn-alert"><strong>Scan error ·</strong> {{ scan_error }}</div>
+</section>
+{% endif %}
+
+{% if findings %}
+<section class="kpi-row">
+  <div class="kpi" style="border-left:3px solid var(--danger);">
+    <span class="kpi-label">Critical</span>
+    <span class="kpi-value" style="color:var(--danger);">{{ critical }}</span>
+    <span class="kpi-foot">immediate action required</span>
+  </div>
+  <div class="kpi" style="border-left:3px solid #f97316;">
+    <span class="kpi-label">High</span>
+    <span class="kpi-value" style="color:#f97316;">{{ high }}</span>
+    <span class="kpi-foot">fix within 7 days</span>
+  </div>
+  <div class="kpi" style="border-left:3px solid var(--warn);">
+    <span class="kpi-label">Medium</span>
+    <span class="kpi-value" style="color:var(--warn);">{{ medium }}</span>
+    <span class="kpi-foot">fix within 30 days</span>
+  </div>
+  <div class="kpi" style="border-left:3px solid var(--ok);">
+    <span class="kpi-label">Passed</span>
+    <span class="kpi-value" style="color:var(--ok);">{{ passed }}</span>
+    <span class="kpi-foot">checks passed</span>
+  </div>
+</section>
+
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div>
+      <span class="exhibit-tag">Security findings</span>
+      <h2 class="exhibit-title">{{ findings|length }} finding{{ 's' if findings|length != 1 }}</h2>
+      <p class="exhibit-sub">Sorted by severity. Click any finding to expand remediation steps.</p>
+    </div>
+  </div>
+
+  {% set sev_colors = {'critical': '#dc2626', 'high': '#f97316', 'medium': '#eab308', 'low': '#6b7280', 'info': '#3b82f6'} %}
+  {% set cat_icons = {'exposure': '🌐', 'network': '🔒', 'data': '💾', 'iam': '👤', 'compute': '🖥', 'info': 'ℹ️', 'error': '⚠️'} %}
+
+  <div style="display:grid;gap:8px;">
+  {% for f in findings %}
+  <details style="border:1px solid var(--border);border-radius:8px;overflow:hidden;" {% if f.severity in ('critical','high') %}open{% endif %}>
+    <summary style="padding:12px 16px;cursor:pointer;display:flex;align-items:center;gap:10px;list-style:none;background:var(--surface);">
+      <span style="background:{{ sev_colors.get(f.severity,'#6b7280') }}22;color:{{ sev_colors.get(f.severity,'#6b7280') }};padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;text-transform:uppercase;flex-shrink:0;">{{ f.severity }}</span>
+      <span style="font-size:13px;">{{ cat_icons.get(f.category,'🔍') }}</span>
+      <span style="font-weight:600;font-size:13px;flex:1;">{{ f.title }}</span>
+      <span class="mono" style="font-size:11px;color:var(--text-3);">{{ f.region }}</span>
+      {% if f.status == 'pass' %}<span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">✓ pass</span>
+      {% elif f.status == 'fail' %}<span style="background:#fee2e2;color:#991b1b;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">✗ fail</span>
+      {% elif f.status == 'warn' %}<span style="background:#fef9c3;color:#854d0e;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">⚠ warn</span>
+      {% else %}<span style="background:var(--surface-2);color:var(--text-3);padding:2px 8px;border-radius:10px;font-size:11px;">{{ f.status }}</span>
+      {% endif %}
+    </summary>
+    <div style="padding:14px 16px;border-top:1px solid var(--border);background:var(--surface);">
+      {% if f.resource and f.resource != '—' %}
+      <div style="margin-bottom:8px;font-size:12px;color:var(--text-3);">Resource: <code class="mono">{{ f.resource }}</code></div>
+      {% endif %}
+      <p style="margin:0 0 10px;font-size:13px;color:var(--text-2);">{{ f.description }}</p>
+      <div style="background:var(--surface-2);border-radius:6px;padding:10px 12px;">
+        <strong style="font-size:12px;color:var(--text-1);">🔧 Remediation:</strong>
+        <p style="margin:4px 0 0;font-size:13px;color:var(--text-2);">{{ f.remediation }}</p>
+      </div>
+    </div>
+  </details>
+  {% endfor %}
+  </div>
+</section>
+
+<section class="exhibit">
+  <div class="exhibit-head"><div>
+    <span class="exhibit-tag">Security best practices</span>
+    <h2 class="exhibit-title">Additional recommendations</h2>
+  </div></div>
+  <div class="method-cols">
+    {% if conn.cloud == 'aws' %}
+    <div><h4>Enable MFA everywhere</h4><p>Enforce MFA on all IAM users, especially root. Use AWS Organizations SCPs to require MFA. Cost: free.</p></div>
+    <div><h4>Enable CloudTrail + GuardDuty</h4><p>CloudTrail logs all API calls. GuardDuty detects threats using ML. Cost: ~$3–15/mo depending on data volume.</p></div>
+    <div><h4>Enable AWS Config</h4><p>Continuously evaluates resource configurations against security rules. Alerts when resources drift from compliant state.</p></div>
+    <div><h4>Rotate access keys</h4><p>Access keys should be rotated every 90 days. Use IAM Access Analyzer to find unused permissions and keys.</p></div>
+    {% elif conn.cloud == 'azure' %}
+    <div><h4>Enable Microsoft Defender for Cloud</h4><p>Continuous security posture management. Free tier available. Paid tier adds threat protection for ~$15/server/mo.</p></div>
+    <div><h4>Enforce MFA with Conditional Access</h4><p>Require MFA for all users, especially privileged roles. Use Azure AD Conditional Access policies.</p></div>
+    <div><h4>Enable Azure Monitor + Sentinel</h4><p>Azure Monitor collects logs. Sentinel provides SIEM capabilities with ML-based threat detection.</p></div>
+    <div><h4>Use Managed Identities</h4><p>Replace service principal secrets with Managed Identities where possible — no credentials to rotate or leak.</p></div>
+    {% elif conn.cloud == 'gcp' %}
+    <div><h4>Enable Security Command Center</h4><p>GCP's built-in security posture tool. Standard tier is free. Premium adds threat detection and compliance reports.</p></div>
+    <div><h4>Use Workload Identity Federation</h4><p>Replace service account JSON keys with Workload Identity Federation for CI/CD pipelines — no keys to leak.</p></div>
+    <div><h4>Enable VPC Flow Logs</h4><p>Log all network traffic for forensics and anomaly detection. Store in Cloud Logging, export to BigQuery for analysis.</p></div>
+    <div><h4>Enforce OS Login</h4><p>Use OS Login instead of SSH keys for Compute instances. Ties SSH access to Google identities with 2FA.</p></div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% endblock %}

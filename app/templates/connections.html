@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% block title %}Cloud connections · CloudFinOps{% endblock %}
+{% block content %}
+
+<section class="hero hero-narrow">
+  <div class="hero-meta">Govern · Cloud connections</div>
+  <h1 class="hero-title">Cloud connections</h1>
+  <p class="hero-lede">
+    {{ rows|length }} connected for <strong>{{ workspace }}</strong>
+    · {{ active_count }} active{% if stale_count %} · <span style="color: var(--warn);">{{ stale_count }} stale</span>{% endif %}{% if failed_count %} · <span style="color: var(--danger);">{{ failed_count }} failed</span>{% endif %}
+    · {{ bills_30d }} bills ingested in 30d
+  </p>
+  <div class="hero-actions">
+    {% set _u = request.state.current_user %}
+    {% if _u and _u.role != 'viewer' %}
+    <form method="post" action="/connections/sync-all" class="inline-form">
+      <button type="submit" class="btn">Sync all now</button>
+    </form>
+    {% endif %}
+    <a href="/connections/new" class="btn btn-primary">+ Add connection</a>
+  </div>
+</section>
+
+<section class="kpi-row">
+  <div class="kpi">
+    <span class="kpi-label">Active</span>
+    <span class="kpi-value">{{ active_count }}<span class="muted small"> / {{ rows|length }}</span></span>
+    <span class="kpi-foot">
+      {% if stale_count %}{{ stale_count }} stale · {% endif %}
+      {% if failed_count %}{{ failed_count }} failed · {% endif %}
+      0 disconnected
+    </span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Last sync</span>
+    <span class="kpi-value">
+      {% if last_sync_minutes is none %}—{% elif last_sync_minutes < 60 %}{{ last_sync_minutes }}m{% else %}{{ (last_sync_minutes / 60) | round(1) }}h{% endif %}
+      <span class="muted small"> ago</span>
+    </span>
+    <span class="kpi-foot">across all connections</span>
+  </div>
+  <div class="kpi kpi-accent">
+    <span class="kpi-label">Monthly spend ingested</span>
+    <span class="kpi-value">{{ format_money(total_spend) }}</span>
+    <span class="kpi-foot">month to date</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Next sync</span>
+    <span class="kpi-value">~24h</span>
+    <span class="kpi-foot">daily schedule</span>
+  </div>
+</section>
+
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div>
+      <span class="exhibit-tag">Connection fleet</span>
+      <h2 class="exhibit-title">Live ingestion</h2>
+      <p class="exhibit-sub">Each connection polls the cloud's native cost endpoint on its own schedule. Click "View permissions" to audit what we read.</p>
+    </div>
+  </div>
+
+  <div class="conn-grid">
+    {% for item in rows %}
+    {% set r = item.row %}
+    {% set over_budget = (r.monthly_budget_usd or 0) > 0 and (r.monthly_spend_usd or 0) > r.monthly_budget_usd %}
+    <article class="conn-card conn-{{ r.cloud }}"{% if over_budget %} style="border-color:var(--danger);"{% endif %}>
+      <header class="conn-head">
+        <div class="conn-head-left">
+          <span class="cloud-pill cloud-{{ r.cloud }}">{{ r.cloud|upper }}</span>
+          <div class="conn-status">
+            {% if r.status == 'active' %}<span class="status-dot ok"></span>Active
+            {% elif r.status == 'stale' %}<span class="status-dot warn"></span>Stale
+            {% elif r.status == 'failed' %}<span class="status-dot danger"></span>Failed
+            {% else %}<span class="status-dot neutral"></span>Disconnected{% endif %}
+          </div>
+        </div>
+        <form method="post" action="/connections/{{ r.id }}/sync" class="inline-form">
+          <button type="submit" class="btn btn-ghost" style="padding: 5px 10px; font-size: 12px;">Sync now</button>
+        </form>
+      </header>
+
+      <h3 class="conn-name">
+        <a href="/connections/{{ r.id }}" style="color:inherit;text-decoration:none;">{{ r.display_name }}</a>
+      </h3>
+
+      <div class="conn-meta">
+        <div class="conn-meta-row">
+          <span class="conn-meta-key">Sync method</span>
+          <span class="conn-meta-val">{{ r.sync_method_label }}</span>
+        </div>
+        {% if r.role_arn %}
+        <div class="conn-meta-row">
+          <span class="conn-meta-key">IAM role</span>
+          <span class="conn-meta-val mono">{{ r.role_arn }}</span>
+        </div>
+        {% endif %}
+        {% if r.external_id %}
+        <div class="conn-meta-row">
+          <span class="conn-meta-key">External ID</span>
+          <span class="conn-meta-val mono">{{ r.external_id }}</span>
+        </div>
+        {% endif %}
+        {% if r.aws_access_key_id %}
+        <div class="conn-meta-row">
+          <span class="conn-meta-key">Access Key ID</span>
+          <span class="conn-meta-val mono">{{ r.aws_access_key_id[:8] }}••••••••••••</span>
+        </div>
+        {% endif %}
+        {% if r.s3_cur_bucket %}
+        <div class="conn-meta-row">
+          <span class="conn-meta-key">CUR location</span>
+          <span class="conn-meta-val mono">s3://{{ r.s3_cur_bucket }}/{{ r.s3_cur_prefix }}</span>
+        </div>
+        {% endif %}
+        {% if r.subscription_id %}
+        <div class="conn-meta-row">
+          <span class="conn-meta-key">Subscription</span>
+          <span class="conn-meta-val mono">{{ r.subscription_id }}</span>
+        </div>
+        {% endif %}
+        {% if r.azure_tenant_id %}
+        <div class="conn-meta-row">
+          <span class="conn-meta-key">Tenant</span>
+          <span class="conn-meta-val mono">{{ r.azure_tenant_id }}</span>
+        </div>
+        {% endif %}
+        {% if r.service_principal_app_id %}
+        <div class="conn-meta-row">
+          <span class="conn-meta-key">Service Principal</span>
+          <span class="conn-meta-val mono">{{ r.service_principal_app_id }}</span>
+        </div>
+        {% endif %}
+        {% if r.project_id %}
+        <div class="conn-meta-row">
+          <span class="conn-meta-key">Project</span>
+          <span class="conn-meta-val mono">{{ r.project_id }}</span>
+        </div>
+        {% endif %}
+        {% if r.service_account_email %}
+        <div class="conn-meta-row">
+          <span class="conn-meta-key">Service Account</span>
+          <span class="conn-meta-val mono">{{ r.service_account_email }}</span>
+        </div>
+        {% endif %}
+        {% if r.bq_billing_dataset %}
+        <div class="conn-meta-row">
+          <span class="conn-meta-key">BQ dataset</span>
+          <span class="conn-meta-val mono">{{ r.bq_billing_dataset }}</span>
+        </div>
+        {% endif %}
+        <div class="conn-meta-row">
+          <span class="conn-meta-key">Last synced</span>
+          <span class="conn-meta-val">{{ r.last_synced_at.strftime("%b %d %H:%M UTC") if r.last_synced_at else "—" }}</span>
+        </div>
+        <div class="conn-meta-row">
+          <span class="conn-meta-key">Next sync</span>
+          <span class="conn-meta-val">{{ r.next_sync_at.strftime("%b %d %H:%M UTC") if r.next_sync_at else "—" }} ({{ r.sync_frequency }})</span>
+        </div>
+        <div class="conn-meta-row">
+          <span class="conn-meta-key">Permissions granted</span>
+          <span class="conn-meta-val">
+            {% for p in item.permissions[:3] %}<code class="conn-perm">{{ p }}</code>{% endfor %}
+            {% if item.permissions|length > 3 %}<span class="muted small">+{{ item.permissions|length - 3 }} more</span>{% endif %}
+          </span>
+        </div>
+      </div>
+
+      {% if r.last_error %}
+      <div class="conn-alert">
+        <strong>Note ·</strong> {{ r.last_error }}
+      </div>
+      {% endif %}
+
+      {% if over_budget %}
+      <div style="background:#fef2f2;border-top:1px solid #fecaca;padding:7px 16px;font-size:12px;color:var(--danger);font-weight:600;">
+        ⚠ Budget exceeded · {{ format_money(r.monthly_spend_usd or 0) }} of {{ format_money(r.monthly_budget_usd) }} limit
+      </div>
+      {% endif %}
+      <footer class="conn-foot">
+        <div class="conn-foot-stat">
+          <span class="conn-foot-label">Monthly spend</span>
+          <span class="conn-foot-val" style="{{ 'color:var(--danger);font-weight:700;' if over_budget else '' }}">{{ format_money(r.monthly_spend_usd) }}</span>
+        </div>
+        <div class="conn-foot-stat">
+          <span class="conn-foot-label">Budget</span>
+          <span class="conn-foot-val">{{ format_money(r.monthly_budget_usd) if (r.monthly_budget_usd or 0) > 0 else '—' }}</span>
+        </div>
+        <div class="conn-foot-stat">
+          <span class="conn-foot-label">Failed (30d)</span>
+          <span class="conn-foot-val" style="color: {{ 'var(--danger)' if r.failed_syncs_30d else 'var(--text-3)' }}">{{ r.failed_syncs_30d }}</span>
+        </div>
+      </footer>
+      <div style="display:flex;gap:8px;padding:10px 16px 14px;border-top:1px solid var(--border);">
+        <a href="/connections/{{ r.id }}" class="btn btn-ghost" style="flex:1;text-align:center;font-size:12px;padding:5px 0;">View billing →</a>
+        {% set _u = request.state.current_user %}
+        {% if _u and _u.role != 'viewer' %}
+        <form method="post" action="/connections/{{ r.id }}/delete" class="inline-form"
+              onsubmit="return confirm('Remove {{ r.display_name }}?')">
+          <button type="submit" class="btn btn-ghost" style="font-size:12px;padding:5px 10px;color:var(--danger);border-color:var(--danger);">Delete</button>
+        </form>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div>
+      <span class="exhibit-tag">How it works</span>
+      <h2 class="exhibit-title">Read-only ingestion · no write permissions</h2>
+      <p class="exhibit-sub">Each connection uses a least-privilege identity scoped to billing + read-only resource inventory. We never touch your workloads.</p>
+    </div>
+  </div>
+
+  <div class="method-cols">
+    <div>
+      <h4>AWS</h4>
+      <p>You deploy a CloudFormation template that creates an IAM role trusting our account (with External ID). We assume the role and read the CUR S3 bucket + Cost Explorer + read-only describes for EC2/RDS/EBS. No write actions; auditable via CloudTrail.</p>
+    </div>
+    <div>
+      <h4>Azure</h4>
+      <p>You create a Service Principal with the built-in <code class="mono">Cost Management Reader</code> role at the subscription scope. We poll the Cost Management Exports API on a daily schedule. Tenant + SP credentials stored encrypted at rest.</p>
+    </div>
+    <div>
+      <h4>GCP</h4>
+      <p>You grant a Service Account <code class="mono">roles/billing.viewer</code> + read access to a BigQuery dataset where you've enabled billing export. We pull billing rows via BQ query daily and supplement with read-only Compute / GKE describes.</p>
+    </div>
+    <div>
+      <h4>Audit</h4>
+      <p>Every connection logs each sync (timestamp, rows fetched, latency, errors) and surfaces the exact IAM permissions granted on this page. Customers can revoke at the source any time.</p>
+    </div>
+  </div>
+</section>
+
+{% endblock %}

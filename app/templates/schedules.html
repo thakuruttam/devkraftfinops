@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% block title %}Power Schedules · CloudFinOps{% endblock %}
+{% block content %}
+
+<section class="hero hero-narrow">
+  <div class="hero-meta">Govern · Power schedules</div>
+  <h1 class="hero-title">Power schedules</h1>
+  <p class="hero-lede">
+    {{ rows|length }} schedules · {{ active_count }} active · {{ target_count }} resources managed
+    · {{ format_money(total_savings) }} saved monthly
+  </p>
+  <div class="hero-actions">
+    <a href="/schedules/export.csv" class="btn">Export CSV</a>
+    {% if connections %}
+    <div style="position:relative;display:inline-block;">
+      <button class="btn btn-primary" onclick="document.getElementById('new-sched-picker').classList.toggle('hidden')" type="button">+ New schedule</button>
+      <div id="new-sched-picker" class="hidden" style="position:absolute;top:100%;left:0;z-index:50;background:var(--surface);border:1px solid var(--border);border-radius:8px;min-width:220px;padding:8px;margin-top:4px;box-shadow:0 4px 16px rgba(0,0,0,.1);">
+        <p style="font-size:12px;color:var(--text-3);margin:0 0 6px;padding:0 4px;">Pick a connection:</p>
+        {% for c in connections %}
+        <a href="/connections/{{ c.id }}/resources" style="display:block;padding:6px 8px;border-radius:6px;font-size:13px;color:var(--text-1);text-decoration:none;" onmouseover="this.style.background='var(--surface-2)'" onmouseout="this.style.background=''">
+          <span class="cloud-pill cloud-{{ c.cloud }}" style="font-size:11px;margin-right:4px;">{{ c.cloud|upper }}</span>
+          {{ c.display_name }}
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="kpi-row">
+  <div class="kpi">
+    <span class="kpi-label">Active schedules</span>
+    <span class="kpi-value">{{ active_count }}<span class="muted small"> / {{ rows|length }}</span></span>
+    <span class="kpi-foot">{{ paused_count }} paused · {{ draft_count }} draft</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Resources managed</span>
+    <span class="kpi-value">{{ target_count }}</span>
+    <span class="kpi-foot">covered by active schedules</span>
+  </div>
+  <div class="kpi kpi-accent">
+    <span class="kpi-label">Monthly savings</span>
+    <span class="kpi-value">{{ format_money(total_savings) }}</span>
+    <span class="kpi-foot">from active schedules</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Connections covered</span>
+    <span class="kpi-value">{{ rows | map(attribute='connection_id') | select | unique | list | length }}</span>
+    <span class="kpi-foot">cloud accounts with schedules</span>
+  </div>
+</section>
+
+{% if rows %}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <span class="exhibit-tag">EXHIBIT · POWER SCHEDULES</span>
+    <h2 class="exhibit-title">All schedules — active first</h2>
+    <p class="exhibit-sub">Schedules created from the Resource Inventory page. Each one tracks a connection, on/off hours, and estimated savings.</p>
+  </div>
+
+  <div class="schedule-grid">
+    {% for s in rows %}
+    <article class="schedule-card schedule-{{ s.status }}">
+      <header class="schedule-card-head">
+        <div>
+          <span class="schedule-status">
+            {% if s.status == 'active' %}<span class="schedule-dot dot-on"></span>ACTIVE
+            {% elif s.status == 'paused' %}<span class="schedule-dot dot-pause"></span>PAUSED
+            {% else %}<span class="schedule-dot dot-draft"></span>DRAFT{% endif %}
+          </span>
+          <h3>{{ s.name }}</h3>
+        </div>
+        <form method="post" action="/schedules/{{ s.id }}/toggle" class="inline-form">
+          <button type="submit" class="btn btn-ghost" style="padding: 6px 12px; font-size: 12px;">
+            {% if s.status == 'active' %}Pause{% elif s.status == 'paused' %}Resume{% else %}Activate{% endif %}
+          </button>
+        </form>
+      </header>
+
+      {% if s.cloud %}
+      <div style="margin-bottom:6px;">
+        <span class="cloud-pill cloud-{{ s.cloud }}" style="font-size:11px;">{{ s.cloud|upper }}</span>
+        {% if s.connection_id and conn_map and conn_map[s.connection_id] is defined %}
+        <a href="/connections/{{ s.connection_id }}/resources" style="font-size:12px;color:var(--text-3);text-decoration:none;margin-left:4px;">
+          {{ conn_map[s.connection_id].display_name }} →
+        </a>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      <p class="schedule-desc">{{ s.description }}</p>
+
+      <div class="schedule-pattern">
+        <span class="mono small muted">PATTERN</span>
+        <div class="mono">{{ s.pattern }}</div>
+      </div>
+
+      {% if s.hour_on is not none and s.hour_off is not none %}
+      <div style="font-size:12px;color:var(--text-3);margin-bottom:8px;">
+        ON {{ "%02d"|format(s.hour_on) }}:00 UTC → OFF {{ "%02d"|format(s.hour_off) }}:00 UTC
+        · {{ s.days_active or 'weekdays' }}
+        {% if s.resource_ids %}
+        · {{ (s.resource_ids | fromjson | length) }} resource(s)
+        {% endif %}
+      </div>
+      {% endif %}
+
+      <div class="schedule-meta">
+        <div>
+          <span class="muted small">TARGETS</span>
+          <strong>{{ s.target_count or ((s.resource_ids | fromjson | length) if s.resource_ids else 0) }} resources</strong>
+        </div>
+        <div>
+          <span class="muted small">AVG $/HR</span>
+          <strong class="mono">${{ "%.2f"|format(s.avg_hourly_rate_usd or 0) }}</strong>
+        </div>
+        <div>
+          <span class="muted small">SAVING / MO</span>
+          <strong class="schedule-savings">{{ format_money(s.est_monthly_savings_usd or 0) }}</strong>
+        </div>
+      </div>
+
+      <footer class="schedule-foot">
+        <span class="mono small muted">tz: {{ s.timezone or 'UTC' }}</span>
+        {% if s.last_fired_at %}<span class="mono small muted">· last fired {{ s.last_fired_at.strftime("%b %d %H:%M") }}</span>{% endif %}
+        {% if request.state.current_user and request.state.current_user.role != 'viewer' %}
+        <form method="post" action="/schedules/{{ s.id }}/delete" class="inline-form schedule-del"
+              onsubmit="return confirm('Delete schedule {{ s.name }}?');">
+          <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+        </form>
+        {% endif %}
+      </footer>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% else %}
+<section class="exhibit">
+  <div style="text-align:center;padding:48px 24px;color:var(--text-3);">
+    <div style="font-size:32px;margin-bottom:12px;">🕐</div>
+    <h3 style="margin:0 0 8px;">No power schedules yet</h3>
+    <p style="margin:0 0 16px;">Create schedules from the Resource Inventory page of any cloud connection to start saving.</p>
+    {% if connections %}
+    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+      {% for c in connections %}
+      <a href="/connections/{{ c.id }}/resources" class="btn btn-primary">
+        <span class="cloud-pill cloud-{{ c.cloud }}" style="font-size:11px;margin-right:4px;">{{ c.cloud|upper }}</span>
+        {{ c.display_name }}
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <a href="/connections/new" class="btn btn-primary">Add cloud connection →</a>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+<section class="exhibit">
+  <div class="exhibit-head">
+    <span class="exhibit-tag">METHOD</span>
+    <h2 class="exhibit-title">How schedules execute</h2>
+  </div>
+  <div class="method-cols">
+    <div>
+      <h4>1 · Tag scope</h4>
+      <p>Schedules match resources by tag rules — <code class="mono">env=dev</code>, <code class="mono">schedule=biz-hours</code>. No tag, no scope.</p>
+    </div>
+    <div>
+      <h4>2 · Provider action</h4>
+      <p>EC2 → stop. RDS → stop. K8s → scale to 0. Azure VMs → deallocate. GCE → stop.</p>
+    </div>
+    <div>
+      <h4>3 · Override window</h4>
+      <p>Engineers can self-serve a 4h extension via Slack <code class="mono">/keep-on i-0a3f…</code>. Logged in audit.</p>
+    </div>
+    <div>
+      <h4>4 · Savings tracking</h4>
+      <p>We measure "hours saved × on-demand rate" against baseline. Visible per-schedule on the resource inventory page.</p>
+    </div>
+  </div>
+</section>
+
+<script>
+// Close picker when clicking outside
+document.addEventListener('click', function(e) {
+  var picker = document.getElementById('new-sched-picker');
+  if (picker && !picker.classList.contains('hidden') && !picker.contains(e.target) && !e.target.closest('[onclick]')) {
+    picker.classList.add('hidden');
+  }
+});
+</script>
+
+{% endblock %}

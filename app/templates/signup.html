@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Create your organization · CloudFinOps</title>
+  <link rel="stylesheet" href="/static/css/fonts.css">
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body class="auth-body">
+
+<div class="auth-shell auth-shell-single">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <span class="brand-mark">CloudFinOps<span class="ai"> by devkraft</span></span>
+      <span class="auth-product">FinOps Autopilot</span>
+    </div>
+
+    <div class="auth-head">
+      <h1>Create your organization</h1>
+      <p>Set up a new workspace. You'll be its owner — your data stays isolated to your organization.</p>
+    </div>
+
+    {% if error %}
+    <div class="auth-error">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+      <span>{{ error }}</span>
+    </div>
+    {% endif %}
+
+    <form method="post" action="/signup" class="auth-form">
+      <label class="auth-field">
+        <span>Organization name</span>
+        <input type="text" name="org_name" required autofocus
+               value="{{ org_name or '' }}" placeholder="Acme Inc." />
+      </label>
+
+      <label class="auth-field">
+        <span>Your name</span>
+        <input type="text" name="name" required
+               value="{{ name or '' }}" placeholder="Jane Doe" />
+      </label>
+
+      <label class="auth-field">
+        <span>Work email</span>
+        <input type="email" name="email" required autocomplete="username"
+               value="{{ email or '' }}" placeholder="you@company.com" />
+      </label>
+
+      <label class="auth-field">
+        <span>Password</span>
+        <input type="password" name="password" required autocomplete="new-password"
+               minlength="8" placeholder="At least 8 characters" />
+      </label>
+
+      <label class="auth-field">
+        <span>Confirm password</span>
+        <input type="password" name="confirm" required autocomplete="new-password"
+               minlength="8" placeholder="Re-enter your password" />
+      </label>
+
+      <button type="submit" class="btn btn-primary auth-submit">
+        Create organization
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
+        </svg>
+      </button>
+    </form>
+
+    <p class="auth-foot">
+      Already have an account? <a href="/login">Sign in →</a>
+    </p>
+  </div>
+</div>
+
+<footer class="auth-foot-strip">
+  <span class="foot-mark">CloudFinOps<span class="ai-dot"> by devkraft</span></span>
+  <span>© 2026 · FinOps Autopilot</span>
+  <span>SOC 2 Type II · ISO 27001</span>
+</footer>
+
+</body>
+</html>

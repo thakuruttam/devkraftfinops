@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}Recommendations · CloudFinOps{% endblock %}
+{% block content %}
+
+<section class="hero hero-narrow">
+  <div class="hero-meta">Analyze · Recommendations</div>
+  <h1 class="hero-title">Recommendations</h1>
+  <p class="hero-lede">
+    {{ rows|length }} actions · {{ format_money(total_potential) }} open potential
+    · {{ format_money(realised) }} realised
+  </p>
+  <div class="hero-actions">
+    <a href="/recommendations/export.csv" class="btn">Export CSV</a>
+  </div>
+</section>
+
+<section class="kpi-row">
+  <div class="kpi">
+    <span class="kpi-label">Open potential</span>
+    <span class="kpi-value">{{ format_money(total_potential) }}</span>
+    <span class="kpi-foot">monthly · new + in-progress</span>
+  </div>
+  <div class="kpi kpi-accent">
+    <span class="kpi-label">Realised</span>
+    <span class="kpi-value">{{ format_money(realised) }}</span>
+    <span class="kpi-foot">applied — banked on the bill</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">By status</span>
+    <span class="kpi-value">{{ rows|length }}</span>
+    <span class="kpi-foot">
+      {{ st_counts.get('new', 0) }} new ·
+      {{ st_counts.get('in_progress', 0) }} in progress ·
+      {{ st_counts.get('applied', 0) }} applied
+    </span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">By type</span>
+    <span class="kpi-value">{{ kind_counts|length }}</span>
+    <span class="kpi-foot">
+      {{ kind_counts.get('rightsize', 0) }} rightsize ·
+      {{ kind_counts.get('alternative', 0) }} alt ·
+      {{ kind_counts.get('commitment', 0) }} commit ·
+      {{ kind_counts.get('architecture', 0) }} arch
+    </span>
+  </div>
+</section>
+
+<section class="exhibit">
+  <div class="filter-strip">
+    <span class="filter-label">FILTER</span>
+    <a href="/recommendations" class="filter-chip {% if not filter.status and not filter.kind and not filter.service %}on{% endif %}">All</a>
+    <span class="filter-sep">status</span>
+    {% for s in ['new', 'in_progress', 'applied', 'dismissed'] %}
+    <a href="/recommendations?status={{ s }}" class="filter-chip {% if filter.status == s %}on{% endif %}">{{ s|replace('_', ' ') }} · {{ st_counts.get(s, 0) }}</a>
+    {% endfor %}
+    <span class="filter-sep">kind</span>
+    {% for k in ['rightsize', 'alternative', 'commitment', 'architecture'] %}
+    <a href="/recommendations?kind={{ k }}" class="filter-chip {% if filter.kind == k %}on{% endif %}">{{ k }} · {{ kind_counts.get(k, 0) }}</a>
+    {% endfor %}
+  </div>
+
+  <div class="exhibit-head">
+    <span class="exhibit-tag">EXHIBIT · OPTIMISATIONS</span>
+    <h2 class="exhibit-title">{{ rows|length }} recommendations match · sorted by $/mo</h2>
+    <p class="exhibit-sub">Use the status dropdown on each row to advance the lifecycle. Click invoice link to see context.</p>
+  </div>
+
+  <table class="data-table reco-table">
+    <thead>
+      <tr>
+        <th>Action</th>
+        <th>Kind</th>
+        <th>Service</th>
+        <th class="num">Current / mo</th>
+        <th class="num">Target / mo</th>
+        <th class="num">Savings / mo</th>
+        <th>Conf / Effort</th>
+        <th>Status / Assignee</th>
+        <th>Source</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td>
+          <strong>{{ r.title }}</strong>
+          <div class="muted small">{{ (r.description or '')[:160] }}{% if r.description and r.description|length > 160 %}…{% endif %}</div>
+        </td>
+        <td><span class="pill pill-csv">{{ r.kind or '—' }}</span></td>
+        <td>{{ r.service or '—' }}</td>
+        <td class="num mono">{{ format_money(r.current_monthly) }}</td>
+        <td class="num mono">{{ format_money(r.projected_monthly) }}</td>
+        <td class="num mono savings">{{ format_money(r.est_monthly_savings) }}</td>
+        <td>
+          <span class="conf conf-{{ r.confidence or 'medium' }}">{{ r.confidence or 'medium' }}</span>
+          <span class="effort effort-{{ r.effort or 'medium' }}">{{ r.effort or 'medium' }}</span>
+        </td>
+        <td>
+          <form method="post" action="/recommendations/{{ r.id }}/status" class="inline-form">
+            <select name="status" onchange="this.form.submit()" class="anomaly-status">
+              {% for s in ['new', 'in_progress', 'applied', 'dismissed'] %}
+              <option value="{{ s }}" {% if (r.status or 'new') == s %}selected{% endif %}>{{ s|replace('_', ' ') }}</option>
+              {% endfor %}
+            </select>
+          </form>
+          <div class="muted small">{{ r.assignee or '—' }}</div>
+        </td>
+        <td class="muted small">
+          {% set inv = invoices_by_id.get(r.invoice_id) %}
+          {% if inv %}<a href="/invoice/{{ inv.id }}" class="row-link">{{ inv.filename[:20] }}{% if inv.filename|length > 20 %}…{% endif %}</a>
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="exhibit">
+  <div class="exhibit-head">
+    <span class="exhibit-tag">METHOD</span>
+    <h2 class="exhibit-title">Top services by total opportunity</h2>
+  </div>
+  <table class="data-table tight">
+    <thead><tr><th>Service</th><th class="num">Sum of $/mo savings</th></tr></thead>
+    <tbody>
+      {% for svc, amt in top_services %}
+      <tr>
+        <td><strong>{{ svc }}</strong></td>
+        <td class="num mono savings">{{ format_money(amt) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+{% endblock %}

@@ -1,0 +1,550 @@
+{% extends "base.html" %}
+{% block title %}Add cloud connection · CloudFinOps{% endblock %}
+{% block content %}
+
+<section class="hero hero-narrow">
+  <div class="hero-meta">
+    <a href="/connections" style="color: var(--text-3); text-decoration: none;">Cloud connections</a> · Add new
+  </div>
+  <h1 class="hero-title">Add a cloud connection</h1>
+  <p class="hero-lede">
+    Connecting to <strong>{{ workspace }}</strong>. Connections are read-only and run on a daily schedule.
+    CloudFinOps never writes to your accounts.
+  </p>
+</section>
+
+<section class="exhibit">
+  <div class="conn-tabs">
+    <a href="/connections/new?cloud=aws" class="conn-tab {% if cloud == 'aws' %}on{% endif %}">
+      <span class="cloud-pill cloud-aws">AWS</span>
+      <span class="conn-tab-title">Amazon Web Services</span>
+      <span class="conn-tab-sub">IAM role + CUR S3 / Cost Explorer</span>
+    </a>
+    <a href="/connections/new?cloud=azure" class="conn-tab {% if cloud == 'azure' %}on{% endif %}">
+      <span class="cloud-pill cloud-azure">Azure</span>
+      <span class="conn-tab-title">Microsoft Azure</span>
+      <span class="conn-tab-sub">Service Principal + Cost Mgmt Reader</span>
+    </a>
+    <a href="/connections/new?cloud=gcp" class="conn-tab {% if cloud == 'gcp' %}on{% endif %}">
+      <span class="cloud-pill cloud-gcp">GCP</span>
+      <span class="conn-tab-title">Google Cloud</span>
+      <span class="conn-tab-sub">Service Account + BigQuery billing</span>
+    </a>
+    <a href="/connections/new?cloud=openstack" class="conn-tab {% if cloud == 'openstack' %}on{% endif %}">
+      <span class="cloud-pill cloud-openstack">OpenStack</span>
+      <span class="conn-tab-title">OpenStack</span>
+      <span class="conn-tab-sub">Keystone auth · manual billing</span>
+    </a>
+    <a href="/connections/new?cloud=vmware" class="conn-tab {% if cloud == 'vmware' %}on{% endif %}">
+      <span class="cloud-pill cloud-vmware">VMware</span>
+      <span class="conn-tab-title">VMware vSphere</span>
+      <span class="conn-tab-sub">vCenter REST API · manual billing</span>
+    </a>
+  </div>
+</section>
+
+{# ===================== AWS ===================== #}
+{% if cloud == 'aws' %}
+<form method="post" action="/connections/new" class="conn-wizard">
+  <input type="hidden" name="cloud" value="aws" />
+  <input type="hidden" name="aws_auth_method" id="aws-auth-method" value="iam_role" />
+
+  {# ---- Method chooser ---- #}
+  <section class="exhibit">
+    <div class="exhibit-head">
+      <div>
+        <span class="exhibit-tag">Authentication method</span>
+        <h2 class="exhibit-title">How should CloudFinOps connect?</h2>
+      </div>
+    </div>
+    <div class="conn-tabs">
+      <button type="button" id="tab-iam-role" class="conn-tab on"
+              onclick="awsMethod('iam_role')"
+              style="background:none;border:none;cursor:pointer;text-align:left;">
+        <span class="conn-tab-title">IAM Role (Recommended)</span>
+        <span class="conn-tab-sub">Cross-account role trust · no long-lived keys</span>
+      </button>
+      <button type="button" id="tab-access-key" class="conn-tab"
+              onclick="awsMethod('iam_access_key')"
+              style="background:none;border:none;cursor:pointer;text-align:left;">
+        <span class="conn-tab-title">IAM Access Key</span>
+        <span class="conn-tab-sub">Access Key ID + Secret · direct API connect</span>
+      </button>
+    </div>
+  </section>
+
+  {# ---- IAM Role flow (default) ---- #}
+  <div id="section-iam-role">
+    <section class="exhibit">
+      <div class="step-head"><span class="step-num">1</span><div><h3>Grant read-only access</h3><p>Deploy our CloudFormation template into your AWS account. It creates an IAM role that <strong>trusts our account</strong> ({{ cloudfinops_account_id }}) and grants the minimum permissions we need.</p></div></div>
+
+      <p class="step-aux">Recommended: deploy via CloudFormation using the button below.</p>
+
+      <div class="cta-row">
+        <a href="https://console.aws.amazon.com/cloudformation/home#/stacks/quickcreate?templateURL=https://cloudfinops-prod-cf.s3.amazonaws.com/templates/cloudfinops-read.yaml&stackName=cloudfinops-read&param_ExternalId={{ external_id }}&param_CloudFinOpsAccount={{ cloudfinops_account_id }}" class="btn btn-primary" target="_blank">Launch CloudFormation Stack →</a>
+        <button type="button" class="btn" onclick="navigator.clipboard.writeText('https://cloudfinops-prod-cf.s3.amazonaws.com/templates/cloudfinops-read.yaml').then(()=>{this.textContent='Copied ✓';setTimeout(()=>{this.textContent='Copy template URL'},1500);})">Copy template URL</button>
+      </div>
+
+      <details class="conn-collapse">
+        <summary>View the IAM policy (least privilege)</summary>
+        <pre class="code-block">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BillingAndCost",
+      "Effect": "Allow",
+      "Action": [
+        "ce:GetCostAndUsage",
+        "ce:GetCostForecast",
+        "ce:GetReservationCoverage",
+        "ce:GetSavingsPlansCoverage"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "CURBucket",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:ListBucket"],
+      "Resource": [
+        "arn:aws:s3:::your-cur-bucket",
+        "arn:aws:s3:::your-cur-bucket/*"
+      ]
+    },
+    {
+      "Sid": "ReadInventory",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:Describe*", "rds:Describe*", "ebs:Describe*",
+        "eks:Describe*", "lambda:List*", "elasticache:Describe*",
+        "cloudwatch:GetMetricStatistics",
+        "cloudwatch:ListMetrics"
+      ],
+      "Resource": "*"
+    }
+  ]
+}</pre>
+      </details>
+    </section>
+
+    <section class="exhibit">
+      <div class="step-head"><span class="step-num">2</span><div><h3>Paste the Role ARN here</h3><p>After the stack finishes, copy the <code class="mono">CloudFinOpsRoleArn</code> output value and paste it below.</p></div></div>
+
+      <div class="calc-grid" style="grid-template-columns: 1fr 1fr;">
+        <label class="calc-field calc-field-wide">
+          <span>Display name</span>
+          <input type="text" name="display_name" id="role-display-name" placeholder="Production AWS · 401829374820" />
+        </label>
+        <label class="calc-field calc-field-wide">
+          <span>IAM Role ARN <span class="req">*</span></span>
+          <input type="text" name="role_arn" id="role-arn" placeholder="arn:aws:iam::401829374820:role/cloudfinops-read" />
+        </label>
+        <label class="calc-field">
+          <span>AWS account ID</span>
+          <input type="text" name="account_id" id="role-account-id" placeholder="401829374820" />
+        </label>
+        <label class="calc-field">
+          <span>External ID (pre-generated)</span>
+          <input type="text" name="external_id" value="{{ external_id }}" readonly />
+        </label>
+        <label class="calc-field">
+          <span>CUR S3 bucket (optional)</span>
+          <input type="text" name="cur_bucket" placeholder="your-cur-bucket" />
+        </label>
+        <label class="calc-field">
+          <span>CUR prefix (optional)</span>
+          <input type="text" name="cur_prefix" placeholder="cur/daily/" />
+        </label>
+      </div>
+
+      <p class="step-aux">Don't have CUR set up? We'll fall back to <strong>Cost Explorer API</strong> (24h lag instead of 8h, otherwise identical).</p>
+    </section>
+
+    <section class="exhibit">
+      <div class="step-head"><span class="step-num">3</span><div><h3>Test &amp; connect</h3><p>We'll assume the role and run a probe call to confirm the trust policy + permissions are correct.</p></div></div>
+      <div class="cta-row">
+        <button type="submit" class="btn btn-primary">Connect AWS account →</button>
+        <a href="/connections" class="btn btn-ghost">Cancel</a>
+      </div>
+    </section>
+  </div>{# end #section-iam-role #}
+
+  {# ---- IAM Access Key flow ---- #}
+  <div id="section-access-key" style="display:none;">
+    <section class="exhibit">
+      <div class="step-head"><span class="step-num">1</span><div><h3>Create a least-privilege IAM user</h3><p>In the AWS console, create an IAM user with <strong>programmatic access only</strong> and attach the policy below. Then generate an Access Key for that user.</p></div></div>
+
+      <details class="conn-collapse" open>
+        <summary>Required IAM policy (copy &amp; paste)</summary>
+        <pre class="code-block">{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CostExplorer",
+      "Effect": "Allow",
+      "Action": [
+        "ce:GetCostAndUsage",
+        "ce:GetCostForecast",
+        "ce:GetReservationCoverage",
+        "ce:GetSavingsPlansCoverage"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "STSIdentity",
+      "Effect": "Allow",
+      "Action": ["sts:GetCallerIdentity"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadInventory",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeInstances",
+        "rds:DescribeDBInstances"
+      ],
+      "Resource": "*"
+    }
+  ]
+}</pre>
+      </details>
+    </section>
+
+    <section class="exhibit">
+      <div class="step-head"><span class="step-num">2</span><div><h3>Enter your IAM user credentials</h3><p>Paste the Access Key ID and Secret Access Key generated for the IAM user above. CloudFinOps uses them only to read billing data — never to write or modify resources.</p></div></div>
+
+      <div class="calc-grid" style="grid-template-columns: 1fr 1fr;">
+        <label class="calc-field calc-field-wide">
+          <span>Display name <span class="req">*</span></span>
+          <input type="text" name="display_name" id="key-display-name" placeholder="Production AWS · my-account" />
+        </label>
+        <label class="calc-field">
+          <span>Access Key ID <span class="req">*</span></span>
+          <input type="text" name="aws_access_key_id" id="aws-key-id"
+                 autocomplete="off" spellcheck="false"
+                 placeholder="AKIAIOSFODNN7EXAMPLE" />
+        </label>
+        <label class="calc-field">
+          <span>Secret Access Key <span class="req">*</span></span>
+          <input type="password" name="aws_secret_access_key" id="aws-secret-key"
+                 autocomplete="new-password" spellcheck="false"
+                 placeholder="••••••••••••••••••••••••••••••••••••••••" />
+        </label>
+        <label class="calc-field">
+          <span>AWS Account ID (optional)</span>
+          <input type="text" name="account_id" id="key-account-id" placeholder="401829374820" />
+        </label>
+      </div>
+
+      <p class="step-aux">Credentials are stored encrypted at rest. We immediately call Cost Explorer to verify they work and pull your current 30-day spend.</p>
+    </section>
+
+    <section class="exhibit">
+      <div class="step-head"><span class="step-num">3</span><div><h3>Verify &amp; connect</h3><p>We'll call <code class="mono">sts:GetCallerIdentity</code> + <code class="mono">ce:GetCostAndUsage</code> to confirm the keys are valid and billing data is accessible.</p></div></div>
+      <div class="cta-row">
+        <button type="submit" class="btn btn-primary">Connect &amp; fetch billing →</button>
+        <a href="/connections" class="btn btn-ghost">Cancel</a>
+      </div>
+    </section>
+  </div>{# end #section-access-key #}
+
+</form>
+
+<script>
+function awsMethod(method) {
+  document.getElementById('aws-auth-method').value = method;
+  var isKey = method === 'iam_access_key';
+
+  document.getElementById('section-iam-role').style.display = isKey ? 'none' : '';
+  document.getElementById('section-access-key').style.display = isKey ? '' : 'none';
+
+  document.getElementById('tab-iam-role').classList.toggle('on', !isKey);
+  document.getElementById('tab-access-key').classList.toggle('on', isKey);
+
+  // Swap required attributes so browser validation targets the visible fields
+  var roleFields = ['role-display-name', 'role-arn'];
+  var keyFields  = ['key-display-name', 'aws-key-id', 'aws-secret-key'];
+  roleFields.forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.required = !isKey;
+  });
+  keyFields.forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.required = isKey;
+  });
+}
+
+// On submit, disable all inputs in the hidden section so they are not sent
+document.addEventListener('DOMContentLoaded', function() {
+  var form = document.querySelector('form.conn-wizard');
+  if (!form) return;
+  form.addEventListener('submit', function() {
+    var method = document.getElementById('aws-auth-method').value;
+    var hiddenId = method === 'iam_access_key' ? 'section-iam-role' : 'section-access-key';
+    document.getElementById(hiddenId).querySelectorAll('input,textarea,select').forEach(function(el) {
+      el.disabled = true;
+    });
+  });
+});
+
+// Initialise required state on page load
+awsMethod('iam_role');
+</script>
+{% endif %}
+
+{# ===================== AZURE ===================== #}
+{% if cloud == 'azure' %}
+<form method="post" action="/connections/new" class="conn-wizard">
+  <input type="hidden" name="cloud" value="azure" />
+
+  <section class="exhibit">
+    <div class="step-head"><span class="step-num">1</span><div><h3>Create a Service Principal</h3><p>Run these two commands in the Azure CLI to create a Service Principal scoped to your subscription with the built-in <code class="mono">Cost Management Reader</code> role.</p></div></div>
+
+    <pre class="code-block"># 1. Create the SP with read-only cost access
+az ad sp create-for-rbac \
+  --name "cloudfinops-reader" \
+  --role "Cost Management Reader" \
+  --scopes /subscriptions/&lt;SUBSCRIPTION_ID&gt;
+
+# 2. Grant additional read on subscription resources (optional, for inventory)
+az role assignment create \
+  --assignee &lt;APP_ID&gt; \
+  --role "Reader" \
+  --scope /subscriptions/&lt;SUBSCRIPTION_ID&gt;</pre>
+
+    <p class="step-aux">The CLI returns <code class="mono">appId</code>, <code class="mono">password</code>, and <code class="mono">tenant</code>. Paste them into Step 2 below.</p>
+
+    <details class="conn-collapse">
+      <summary>Don't have Azure CLI? Use the Azure Portal</summary>
+      <p style="margin: 10px 0; font-size: 13px; color: var(--text-2);">
+        Portal → Microsoft Entra ID → App registrations → New registration → grant <strong>Cost Management Reader</strong> at the subscription scope → Certificates &amp; secrets → New client secret.
+      </p>
+    </details>
+  </section>
+
+  <section class="exhibit">
+    <div class="step-head"><span class="step-num">2</span><div><h3>Paste the Service Principal credentials</h3><p>All four fields below come from the <code class="mono">az ad sp create-for-rbac</code> output. Secrets are stored encrypted at rest.</p></div></div>
+
+    <div class="calc-grid" style="grid-template-columns: 1fr 1fr;">
+      <label class="calc-field calc-field-wide">
+        <span>Display name</span>
+        <input type="text" name="display_name" required placeholder="Production Azure · westeurope" />
+      </label>
+      <label class="calc-field">
+        <span>Tenant ID <span class="req">*</span></span>
+        <input type="text" name="tenant_id" required placeholder="00000000-0000-0000-0000-000000000000" />
+      </label>
+      <label class="calc-field">
+        <span>Subscription ID <span class="req">*</span></span>
+        <input type="text" name="subscription_id" required placeholder="11111111-2222-3333-4444-555555555555" />
+      </label>
+      <label class="calc-field">
+        <span>Service Principal App ID <span class="req">*</span></span>
+        <input type="text" name="sp_app_id" required placeholder="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" />
+      </label>
+      <label class="calc-field">
+        <span>Client secret <span class="req">*</span></span>
+        <input type="password" name="sp_secret" required placeholder="••••••••••••••••" />
+      </label>
+    </div>
+  </section>
+
+  <section class="exhibit">
+    <div class="step-head"><span class="step-num">3</span><div><h3>Test &amp; connect</h3><p>We'll authenticate as the Service Principal and confirm Cost Management Reader is granted.</p></div></div>
+
+    <div class="cta-row">
+      <button type="submit" class="btn btn-primary">Connect Azure subscription →</button>
+      <a href="/connections" class="btn btn-ghost">Cancel</a>
+    </div>
+  </section>
+</form>
+{% endif %}
+
+{# ===================== GCP ===================== #}
+{% if cloud == 'gcp' %}
+<form method="post" action="/connections/new" class="conn-wizard">
+  <input type="hidden" name="cloud" value="gcp" />
+
+  <section class="exhibit">
+    <div class="step-head"><span class="step-num">1</span><div><h3>Create a Service Account</h3><p>Run these gcloud commands to create a least-privilege Service Account for CloudFinOps.</p></div></div>
+
+    <pre class="code-block"># 1. Create the SA
+gcloud iam service-accounts create cloudfinops \
+  --display-name="CloudFinOps Reader" \
+  --project=&lt;PROJECT_ID&gt;
+
+# 2. Grant billing + BQ read at the billing-account scope
+gcloud billing accounts add-iam-policy-binding &lt;BILLING_ACCOUNT_ID&gt; \
+  --member="serviceAccount:cloudfinops@&lt;PROJECT_ID&gt;.iam.gserviceaccount.com" \
+  --role="roles/billing.viewer"
+
+# 3. Grant BigQuery read on the billing-export dataset
+gcloud projects add-iam-policy-binding &lt;PROJECT_ID&gt; \
+  --member="serviceAccount:cloudfinops@&lt;PROJECT_ID&gt;.iam.gserviceaccount.com" \
+  --role="roles/bigquery.dataViewer"
+
+# 4. Generate a JSON key
+gcloud iam service-accounts keys create cloudfinops-key.json \
+  --iam-account=cloudfinops@&lt;PROJECT_ID&gt;.iam.gserviceaccount.com</pre>
+  </section>
+
+  <section class="exhibit">
+    <div class="step-head"><span class="step-num">2</span><div><h3>Enable BigQuery billing export</h3><p>If you haven't already enabled billing export to BigQuery, do it from the GCP console — Billing → Billing export → Daily cost detail.</p></div></div>
+
+    <a href="https://console.cloud.google.com/billing/" target="_blank" class="btn">Open GCP billing console →</a>
+  </section>
+
+  <section class="exhibit">
+    <div class="step-head"><span class="step-num">3</span><div><h3>Paste credentials &amp; dataset</h3><p>Upload the <code class="mono">cloudfinops-key.json</code> file and fill in the BQ billing dataset.</p></div></div>
+
+    <div class="calc-grid" style="grid-template-columns: 1fr 1fr;">
+      <label class="calc-field calc-field-wide">
+        <span>Display name</span>
+        <input type="text" name="display_name" required placeholder="Production GCP · us-central1" />
+      </label>
+      <label class="calc-field">
+        <span>Project ID <span class="req">*</span></span>
+        <input type="text" name="project_id" required placeholder="my-prod-project-1234" />
+      </label>
+      <label class="calc-field">
+        <span>Service Account email <span class="req">*</span></span>
+        <input type="text" name="sa_email" required placeholder="cloudfinops@my-prod-project-1234.iam.gserviceaccount.com" />
+      </label>
+      <label class="calc-field">
+        <span>BigQuery billing dataset</span>
+        <input type="text" name="bq_dataset" placeholder="billing_export.gcp_billing_v1" />
+      </label>
+      <label class="calc-field">
+        <span>Billing account ID</span>
+        <input type="text" name="billing_account" placeholder="012345-678901-23ABCD" />
+      </label>
+    </div>
+    <div class="calc-field" style="margin-top: 14px;">
+      <span>Service Account key JSON <span class="req">*</span></span>
+      <textarea name="sa_key_json" required rows="5" placeholder='{ "type": "service_account", "project_id": "…", "private_key": "—–BEGIN PRIVATE KEY—–\n…", "client_email": "…" }'></textarea>
+    </div>
+  </section>
+
+  <section class="exhibit">
+    <div class="step-head"><span class="step-num">3</span><div><h3>Test &amp; connect</h3><p>We'll authenticate with the SA key and confirm BQ read access on the billing dataset.</p></div></div>
+
+    <div class="cta-row">
+      <button type="submit" class="btn btn-primary">Connect GCP project →</button>
+      <a href="/connections" class="btn btn-ghost">Cancel</a>
+    </div>
+  </section>
+</form>
+{% endif %}
+
+{# ===================== OPENSTACK ===================== #}
+{% if cloud == 'openstack' %}
+<form method="post" action="/connections/new" class="conn-wizard">
+  <input type="hidden" name="cloud" value="openstack" />
+
+  <section class="exhibit">
+    <div class="step-head"><span class="step-num">1</span><div><h3>Keystone endpoint</h3><p>Provide the Identity v3 auth URL for your OpenStack cluster. CloudFinOps will authenticate via Keystone and verify access.</p></div></div>
+
+    <div class="calc-grid" style="grid-template-columns: 1fr 1fr;">
+      <label class="calc-field calc-field-wide">
+        <span>Display name <span class="req">*</span></span>
+        <input type="text" name="display_name" required placeholder="Production OpenStack · RegionOne" />
+      </label>
+      <label class="calc-field calc-field-wide">
+        <span>Keystone Auth URL <span class="req">*</span></span>
+        <input type="url" name="os_auth_url" required placeholder="https://keystone.example.com:5000" />
+      </label>
+      <label class="calc-field">
+        <span>Username <span class="req">*</span></span>
+        <input type="text" name="os_username" required placeholder="cloudfinops-reader" autocomplete="off" />
+      </label>
+      <label class="calc-field">
+        <span>Password <span class="req">*</span></span>
+        <input type="password" name="os_password" required autocomplete="new-password" />
+      </label>
+      <label class="calc-field">
+        <span>Project / Tenant name <span class="req">*</span></span>
+        <input type="text" name="os_project_name" required placeholder="admin" />
+      </label>
+      <label class="calc-field">
+        <span>Domain name</span>
+        <input type="text" name="os_domain_name" placeholder="Default" value="Default" />
+      </label>
+    </div>
+  </section>
+
+  <section class="exhibit">
+    <div class="step-head"><span class="step-num">2</span><div><h3>Monthly spend (manual)</h3><p>OpenStack billing requires Cloudkitty to be deployed. Enter your estimated monthly infrastructure cost; you can update it at any time.</p></div></div>
+
+    <div class="calc-grid" style="grid-template-columns: 280px 1fr;">
+      <label class="calc-field">
+        <span>Monthly spend (USD)</span>
+        <input type="number" name="monthly_spend_usd" min="0" step="0.01" placeholder="0.00" value="0" />
+      </label>
+    </div>
+    <p style="font-size:12px;color:var(--text-3);margin-top:8px;">Tip: integrate <a href="https://docs.openstack.org/cloudkitty" target="_blank">Cloudkitty</a> for automated cost data.</p>
+  </section>
+
+  <section class="exhibit">
+    <div class="step-head"><span class="step-num">3</span><div><h3>Test &amp; connect</h3><p>We'll authenticate against Keystone and mark the connection active if credentials are valid.</p></div></div>
+    <div class="cta-row">
+      <button type="submit" class="btn btn-primary">Connect OpenStack →</button>
+      <a href="/connections" class="btn btn-ghost">Cancel</a>
+    </div>
+  </section>
+</form>
+{% endif %}
+
+{# ===================== VMWARE ===================== #}
+{% if cloud == 'vmware' %}
+<form method="post" action="/connections/new" class="conn-wizard">
+  <input type="hidden" name="cloud" value="vmware" />
+
+  <section class="exhibit">
+    <div class="step-head"><span class="step-num">1</span><div><h3>vCenter credentials</h3><p>Provide a read-only vCenter account. CloudFinOps will authenticate via the vCenter REST API to verify connectivity.</p></div></div>
+
+    <div class="calc-grid" style="grid-template-columns: 1fr 1fr;">
+      <label class="calc-field calc-field-wide">
+        <span>Display name <span class="req">*</span></span>
+        <input type="text" name="display_name" required placeholder="Production vCenter · dc1" />
+      </label>
+      <label class="calc-field calc-field-wide">
+        <span>vCenter Server URL <span class="req">*</span></span>
+        <input type="url" name="vcenter_url" required placeholder="https://vcenter.company.com" />
+      </label>
+      <label class="calc-field">
+        <span>Username <span class="req">*</span></span>
+        <input type="text" name="vcenter_username" required placeholder="cloudfinops@vsphere.local" autocomplete="off" />
+      </label>
+      <label class="calc-field">
+        <span>Password <span class="req">*</span></span>
+        <input type="password" name="vcenter_password" required autocomplete="new-password" />
+      </label>
+    </div>
+    <div style="background:var(--surface-2);border-radius:6px;padding:12px 14px;font-size:12px;color:var(--text-2);margin-top:12px;">
+      <strong>Minimum required vSphere role:</strong> Read-Only at the vCenter root — grants <code class="mono">System.Read</code>, <code class="mono">VirtualMachine.Inventory.View</code>.
+      No write permissions are requested or stored.
+    </div>
+  </section>
+
+  <section class="exhibit">
+    <div class="step-head"><span class="step-num">2</span><div><h3>Monthly spend (manual)</h3><p>VMware billing data requires vRealize Operations. Enter your estimated monthly infrastructure cost; update it anytime from the connection detail page.</p></div></div>
+
+    <div class="calc-grid" style="grid-template-columns: 280px 1fr;">
+      <label class="calc-field">
+        <span>Monthly spend (USD)</span>
+        <input type="number" name="monthly_spend_usd" min="0" step="0.01" placeholder="0.00" value="0" />
+      </label>
+    </div>
+    <p style="font-size:12px;color:var(--text-3);margin-top:8px;">Tip: integrate <a href="https://www.vmware.com/products/aria-operations.html" target="_blank">VMware Aria Operations</a> for automated cost data.</p>
+  </section>
+
+  <section class="exhibit">
+    <div class="step-head"><span class="step-num">3</span><div><h3>Test &amp; connect</h3><p>We'll authenticate against the vCenter REST API and mark the connection active if credentials are valid.</p></div></div>
+    <div class="cta-row">
+      <button type="submit" class="btn btn-primary">Connect VMware vSphere →</button>
+      <a href="/connections" class="btn btn-ghost">Cancel</a>
+    </div>
+  </section>
+</form>
+{% endif %}
+
+{% endblock %}

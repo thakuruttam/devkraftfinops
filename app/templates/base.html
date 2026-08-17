@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}FinOps Autopilot · CloudFinOps{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/fonts.css">
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <script src="/static/js/chart.umd.min.js" defer></script>
+  <style>
+    .nav-cloud-section { padding: 4px 0 2px; }
+    .nav-cloud-header { display: none; }
+    .nav-cloud-label { display: flex; align-items: center; padding: 4px 10px 1px 14px; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+    .nav-subitem { display: flex; align-items: center; gap: 7px; padding: 5px 10px 5px 18px; font-size: 12.5px; font-weight: 500; color: #fff !important; text-decoration: none; border-radius: 6px; margin: 1px 4px; transition: background .15s; }
+    .nav-subitem .conn-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff !important; font-size: 12.5px; font-weight: 500; letter-spacing: normal; }
+    .nav-subitem:hover { background: rgba(255,255,255,0.12); color: #fff; }
+    .nav-subitem.on { background: rgba(232,116,34,0.28); color: #ffc47a; }
+    .nav-view-all { display: block; padding: 3px 10px 5px 18px; font-size: 11px; color: #fff !important; text-decoration: none; transition: color .15s; opacity: 0.75; }
+    .nav-view-all:hover { opacity: 1; }
+    .nav-connections-toggle { cursor: pointer; user-select: none; }
+    .nav-connections-toggle .chevron { transition: transform .2s; font-size: 10px; margin-left: auto; }
+    .nav-connections-toggle.open .chevron { transform: rotate(180deg); }
+    .nav-connections-body { overflow: hidden; transition: max-height .25s ease; max-height: 0; }
+    .nav-connections-body.open { max-height: 600px; }
+    .conn-status-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+    .conn-status-dot.ok { background: #4ade80; }
+    .conn-status-dot.fail { background: #f87171; }
+    .conn-status-dot.warn { background: #fbbf24; }
+  </style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="sidebar-brand">
+    <a href="/" class="brand">
+      <span class="brand-mark">CloudFinOps<span class="ai"> by devkraft</span></span>
+    </a>
+  </div>
+
+  {% set _user = request.state.current_user %}
+  {% set _conns = request.state.sidebar_connections if request.state.sidebar_connections is defined else [] %}
+  {% set _aws_conns = _conns | selectattr('cloud', 'eq', 'aws') | list %}
+  {% set _azure_conns = _conns | selectattr('cloud', 'eq', 'azure') | list %}
+  {% set _gcp_conns = _conns | selectattr('cloud', 'eq', 'gcp') | list %}
+  {% set _os_conns = _conns | selectattr('cloud', 'eq', 'openstack') | list %}
+  {% set _vm_conns = _conns | selectattr('cloud', 'eq', 'vmware') | list %}
+
+  <div class="workspace">
+    <span class="ws-label">Organization</span>
+    <div class="ws-panel">
+      <span class="ws-dot"></span>
+      <div class="ws-text">
+        <span class="ws-name">{{ (_user.workspace_label.split(" · ")[0] if _user and _user.workspace_label else _user.workspace) if _user else "—" }}</span>
+        <span class="ws-sub">{{ _user.role|capitalize if _user and _user.role else "" }}</span>
+      </div>
+    </div>
+  </div>
+
+  <nav class="sidenav">
+    <div class="nav-group">
+      <span class="nav-group-label">Analyze</span>
+      <a href="/" class="nav-item {% if request.url.path == '/' %}on{% endif %}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="8"/><rect x="12" y="6" width="3" height="12"/><rect x="17" y="13" width="3" height="5"/></svg>
+        <span>Portfolio</span>
+      </a>
+      <a href="/upload" class="nav-item {% if request.url.path == '/upload' %}on{% endif %}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <span>New analysis</span>
+      </a>
+      <a href="/recommendations" class="nav-item {% if request.url.path == '/recommendations' %}on{% endif %}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <span>Recommendations</span>
+      </a>
+    </div>
+
+    <div class="nav-group">
+      <span class="nav-group-label">Govern</span>
+
+      {# ---- Cloud connections expandable ---- #}
+      {% set _conn_path = request.url.path.startswith('/connections') %}
+      <div class="nav-connections-toggle nav-item {% if _conn_path %}on{% endif %}" id="conn-toggle" onclick="toggleConnections()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg>
+        <span>Cloud connections</span>
+        {% if _conns %}<span style="font-size:10px;background:rgba(255,255,255,0.15);color:#fff;padding:1px 6px;border-radius:99px;margin-left:2px;">{{ _conns|length }}</span>{% endif %}
+        <span class="chevron" style="margin-left:auto;">▾</span>
+      </div>
+      <div class="nav-connections-body {% if _conn_path %}open{% endif %}" id="conn-body">
+
+        {% if _aws_conns %}
+        <div class="nav-cloud-label"><span style="background:#f97316;color:#fff;padding:1px 5px;border-radius:3px;">AWS</span></div>
+        {% for c in _aws_conns %}
+        <a href="/connections/{{ c.id }}" class="nav-subitem {% if request.url.path == '/connections/'~c.id %}on{% endif %}">
+          <span class="conn-status-dot {{ 'ok' if c.status == 'active' else ('warn' if c.status == 'stale' else 'fail') }}"></span>
+          <span class="conn-name">{{ c.display_name }}</span>
+        </a>
+        {% endfor %}
+        {% endif %}
+
+        {% if _azure_conns %}
+        <div class="nav-cloud-label"><span style="background:#0078d4;color:#fff;padding:1px 5px;border-radius:3px;">Azure</span></div>
+        {% for c in _azure_conns %}
+        <a href="/connections/{{ c.id }}" class="nav-subitem {% if request.url.path == '/connections/'~c.id %}on{% endif %}">
+          <span class="conn-status-dot {{ 'ok' if c.status == 'active' else ('warn' if c.status == 'stale' else 'fail') }}"></span>
+          <span class="conn-name">{{ c.display_name }}</span>
+        </a>
+        {% endfor %}
+        {% endif %}
+
+        {% if _gcp_conns %}
+        <div class="nav-cloud-label"><span style="background:#4285f4;color:#fff;padding:1px 5px;border-radius:3px;">GCP</span></div>
+        {% for c in _gcp_conns %}
+        <a href="/connections/{{ c.id }}" class="nav-subitem {% if request.url.path == '/connections/'~c.id %}on{% endif %}">
+          <span class="conn-status-dot {{ 'ok' if c.status == 'active' else ('warn' if c.status == 'stale' else 'fail') }}"></span>
+          <span class="conn-name">{{ c.display_name }}</span>
+        </a>
+        {% endfor %}
+        {% endif %}
+
+        {% if _os_conns %}
+        <div class="nav-cloud-label"><span style="background:#b91c1c;color:#fff;padding:1px 5px;border-radius:3px;">OpenStack</span></div>
+        {% for c in _os_conns %}
+        <a href="/connections/{{ c.id }}" class="nav-subitem {% if request.url.path == '/connections/'~c.id %}on{% endif %}">
+          <span class="conn-status-dot {{ 'ok' if c.status == 'active' else ('warn' if c.status == 'stale' else 'fail') }}"></span>
+          <span class="conn-name">{{ c.display_name }}</span>
+        </a>
+        {% endfor %}
+        {% endif %}
+
+        {% if _vm_conns %}
+        <div class="nav-cloud-label"><span style="background:#1a56b0;color:#fff;padding:1px 5px;border-radius:3px;">VMware</span></div>
+        {% for c in _vm_conns %}
+        <a href="/connections/{{ c.id }}" class="nav-subitem {% if request.url.path == '/connections/'~c.id %}on{% endif %}">
+          <span class="conn-status-dot {{ 'ok' if c.status == 'active' else ('warn' if c.status == 'stale' else 'fail') }}"></span>
+          <span class="conn-name">{{ c.display_name }}</span>
+        </a>
+        {% endfor %}
+        {% endif %}
+
+        {% if not _conns %}
+        <div style="padding:8px 14px 8px 20px;font-size:12px;color:rgba(255,255,255,0.45);">No connections yet</div>
+        {% endif %}
+
+        <a href="/connections/new" class="nav-view-all">+ Add connection</a>
+        <a href="/connections" class="nav-view-all">View all →</a>
+      </div>
+
+      <a href="/pools" class="nav-item {% if request.url.path.startswith('/pools') %}on{% endif %}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+        <span>Pools &amp; budgets</span>
+      </a>
+      <a href="/constraints" class="nav-item {% if request.url.path.startswith('/constraints') %}on{% endif %}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>Policies</span>
+      </a>
+      <a href="/schedules" class="nav-item {% if request.url.path.startswith('/schedules') %}on{% endif %}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span>Schedules</span>
+      </a>
+      {% if _user and _user.role in ('admin', 'owner') %}
+      <a href="/members" class="nav-item {% if request.url.path.startswith('/members') %}on{% endif %}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Members</span>
+      </a>
+      {% endif %}
+    </div>
+
+    <div class="nav-group">
+      <span class="nav-group-label">AI</span>
+      <a href="/assistant" class="nav-item {% if request.url.path == '/assistant' %}on{% endif %}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span>Assistant</span>
+      </a>
+      <a href="/ai-costs" class="nav-item {% if request.url.path == '/ai-costs' %}on{% endif %}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+        <span>Token cost calculator</span>
+      </a>
+    </div>
+  </nav>
+
+  <div class="sidebar-foot">
+    {% if _user %}
+    <div style="position:relative;" id="profile-wrapper">
+      <button onclick="toggleProfileMenu(event)" id="profile-trigger"
+              style="display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;background:none;border:none;cursor:pointer;border-radius:8px;text-align:left;transition:background .15s;"
+              onmouseenter="this.style.background='rgba(255,255,255,0.10)'" onmouseleave="if(!document.getElementById('profile-dropdown').classList.contains('pdd-open'))this.style.background='none'">
+        <span class="avatar" style="flex-shrink:0;">{{ _user.initials }}</span>
+        <div style="flex:1;overflow:hidden;">
+          <div style="font-size:13px;font-weight:600;color:rgba(255,255,255,0.90);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ _user.name }}</div>
+          <div style="font-size:11px;color:rgba(255,255,255,0.45);">{{ (_user.workspace_label.split(' · ')[0] if _user.workspace_label else _user.workspace) or _user.role }}</div>
+        </div>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;color:rgba(255,255,255,0.35);transition:transform .2s;" id="profile-chevron"><polyline points="18 15 12 9 6 15"/></svg>
+      </button>
+
+      <div id="profile-dropdown" class=""
+           style="display:none;position:absolute;bottom:calc(100% + 6px);left:0;right:0;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 32px rgba(0,0,0,.20);z-index:9999;overflow:hidden;min-width:220px;">
+        <div style="padding:12px 14px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border);background:var(--surface-2);">
+          <span class="avatar" style="width:32px;height:32px;font-size:12px;flex-shrink:0;">{{ _user.initials }}</span>
+          <div style="flex:1;overflow:hidden;">
+            <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ (_user.workspace_label.split(' · ')[0] if _user.workspace_label else _user.workspace) or 'My workspace' }}</div>
+            <div style="font-size:11px;color:var(--text-3);">{{ _user.role|capitalize }} · Free plan</div>
+          </div>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="color:var(--ok);flex-shrink:0;"><polyline points="20 6 9 17 4 12"/></svg>
+        </div>
+
+        <div style="padding:4px 0;border-bottom:1px solid var(--border);">
+          <a href="/settings" style="display:flex;align-items:center;gap:10px;padding:9px 14px;font-size:13px;color:var(--text-2);text-decoration:none;" onmouseenter="this.style.background='var(--surface-2)'" onmouseleave="this.style.background=''">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06-.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            Settings
+          </a>
+          <a href="/org-settings" style="display:flex;align-items:center;gap:10px;padding:9px 14px;font-size:13px;color:var(--text-2);text-decoration:none;" onmouseenter="this.style.background='var(--surface-2)'" onmouseleave="this.style.background=''">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            Organization settings
+          </a>
+          {% if _user.role in ('admin','owner') %}
+          <a href="/members" style="display:flex;align-items:center;gap:10px;padding:9px 14px;font-size:13px;color:var(--text-2);text-decoration:none;" onmouseenter="this.style.background='var(--surface-2)'" onmouseleave="this.style.background=''">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Members
+          </a>
+          {% endif %}
+        </div>
+
+        <div style="padding:4px 0;border-bottom:1px solid var(--border);">
+          <a href="/connections/new" style="display:flex;align-items:center;gap:10px;padding:9px 14px;font-size:13px;color:var(--text-2);text-decoration:none;" onmouseenter="this.style.background='var(--surface-2)'" onmouseleave="this.style.background=''">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+            Add cloud account
+          </a>
+          <a href="/schedules" style="display:flex;align-items:center;gap:10px;padding:9px 14px;font-size:13px;color:var(--text-2);text-decoration:none;" onmouseenter="this.style.background='var(--surface-2)'" onmouseleave="this.style.background=''">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            Power schedules
+          </a>
+          <a href="#" style="display:flex;align-items:center;gap:10px;padding:9px 14px;font-size:13px;color:var(--text-3);text-decoration:none;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+            Upgrade plan
+          </a>
+        </div>
+
+        <div style="padding:4px 0;">
+          <form method="post" action="/logout" style="margin:0;">
+            <button type="submit" style="display:flex;align-items:center;gap:10px;width:100%;padding:9px 14px;font-size:13px;color:var(--danger);background:none;border:none;cursor:pointer;text-align:left;" onmouseenter="this.style.background='var(--surface-2)'" onmouseleave="this.style.background=''">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+              Log out
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+    {% else %}
+    <a href="/login" class="user-chip user-chip-anon" style="text-decoration:none;">
+      <span class="avatar avatar-anon" style="background:var(--orange);">→</span>
+      <div class="user-meta"><span class="user-name">Sign in</span><span class="user-role">Access your workspace</span></div>
+    </a>
+    {% endif %}
+  </div>
+</aside>
+
+<main class="main">
+  <div class="page">
+    {% block content %}{% endblock %}
+  </div>
+</main>
+
+<script>
+function toggleConnections() {
+  var toggle = document.getElementById('conn-toggle');
+  var body = document.getElementById('conn-body');
+  var isOpen = body.classList.contains('open');
+  body.classList.toggle('open', !isOpen);
+  toggle.classList.toggle('open', !isOpen);
+  localStorage.setItem('conn-open', !isOpen);
+}
+
+function toggleProfileMenu(e) {
+  e.stopPropagation();
+  var dd = document.getElementById('profile-dropdown');
+  var chevron = document.getElementById('profile-chevron');
+  var trigger = document.getElementById('profile-trigger');
+  var isOpen = dd.style.display === 'block';
+  dd.style.display = isOpen ? 'none' : 'block';
+  chevron.style.transform = isOpen ? '' : 'rotate(180deg)';
+  trigger.style.background = isOpen ? 'none' : 'var(--surface-2)';
+}
+
+// Close profile dropdown when clicking outside
+document.addEventListener('click', function(e) {
+  var wrapper = document.getElementById('profile-wrapper');
+  var dd = document.getElementById('profile-dropdown');
+  var chevron = document.getElementById('profile-chevron');
+  var trigger = document.getElementById('profile-trigger');
+  if (wrapper && dd && !wrapper.contains(e.target)) {
+    dd.style.display = 'none';
+    if (chevron) chevron.style.transform = '';
+    if (trigger) trigger.style.background = 'none';
+  }
+});
+
+(function() {
+  var saved = localStorage.getItem('conn-open');
+  if (saved === 'true') {
+    var toggle = document.getElementById('conn-toggle');
+    var body = document.getElementById('conn-body');
+    if (toggle && body) {
+      toggle.classList.add('open');
+      body.classList.add('open');
+    }
+  }
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,344 @@
+{% extends "base.html" %}
+{% block title %}AI token cost calculator · CloudFinOps{% endblock %}
+{% block content %}
+
+<section class="hero hero-narrow">
+  <div class="hero-meta">AI · Token cost calculator</div>
+  <h1 class="hero-title">AI token cost calculator</h1>
+  <p class="hero-lede">
+    Two things on this page: your real Vertex AI / Gemini spend (if a GCP account is connected, shown below) and
+    a what-if calculator for any model — including Google Gemini on <strong>AI Studio</strong> and
+    <strong>GCP Vertex AI</strong> — to plan before you build. The calculator further down is reference
+    pricing only; nothing you type there is billed or read from any account.
+  </p>
+</section>
+
+{% if ai_billing %}
+<section class="hero hero-narrow" style="padding-top:0;">
+  <div class="hero-meta">LIVE · YOUR ACCOUNT</div>
+  <p class="hero-lede" style="margin:0;">
+    Real Vertex AI / Gemini spend, pulled live from {{ ai_connection_names|join(', ') }} — actual dollars already billed, same billing export the connection page reads. Everything below this line is real; the calculator further down is a separate what-if tool.
+  </p>
+</section>
+
+<section class="kpi-row">
+  <div class="kpi kpi-accent">
+    <span class="kpi-label">MTD spend</span>
+    <span class="kpi-value">{{ ai_billing.total|money }}</span>
+    <span class="kpi-foot">unblended cost · month to date</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">vs same period last month</span>
+    <span class="kpi-value" style="color:{{ 'var(--danger)' if ai_billing.change_pct > 0 else 'var(--ok)' }}">
+      {{ '+' if ai_billing.change_pct > 0 else '' }}{{ ai_billing.change_pct }}%
+    </span>
+    <span class="kpi-foot">{{ ai_billing.prev_total|money }} prior period</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Daily average</span>
+    <span class="kpi-value">{{ ai_billing.daily_avg|money }}</span>
+    <span class="kpi-foot">per day (MTD avg)</span>
+  </div>
+  {% if ai_forecast %}
+  <div class="kpi" style="border-left:2px dashed var(--border);">
+    <span class="kpi-label">Month-end forecast</span>
+    <span class="kpi-value" style="color:var(--text-2);">~{{ ai_forecast.eom|money }}</span>
+    <span class="kpi-foot">{{ ai_forecast.days_remaining }}d left · {{ ai_forecast.pct_month }}% through month</span>
+  </div>
+  {% endif %}
+  <div class="kpi">
+    <span class="kpi-label">Top service</span>
+    <span class="kpi-value" style="font-size:15px;">{{ ai_billing.by_service[0].name if ai_billing.by_service else '—' }}</span>
+    <span class="kpi-foot">{{ ai_billing.by_service[0].cost|money if ai_billing.by_service else '' }}</span>
+  </div>
+</section>
+
+<section class="exhibit">
+  <div class="exhibit-head"><div>
+    <span class="exhibit-tag">Spend trend</span>
+    <h2 class="exhibit-title">Daily AI cost — month to date</h2>
+  </div></div>
+  <div style="height:220px;position:relative;"><canvas id="aiDailyChart"></canvas></div>
+</section>
+
+{% if ai_trend %}
+<section class="exhibit">
+  <div class="exhibit-head"><div>
+    <span class="exhibit-tag">Historical</span>
+    <h2 class="exhibit-title">Monthly AI spend — last 6 months</h2>
+  </div></div>
+  <div style="height:200px;position:relative;"><canvas id="aiTrendChart"></canvas></div>
+</section>
+{% endif %}
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+  <section class="exhibit">
+    <div class="exhibit-head"><div><span class="exhibit-tag">By service</span><h2 class="exhibit-title">Vertex / Gemini services</h2></div></div>
+    {% set max_svc = ai_billing.by_service[0].cost if ai_billing.by_service else 1 %}
+    <table class="data-table" style="width:100%;">
+      <thead><tr><th>Service</th><th style="text-align:right;">MTD spend</th><th style="text-align:right;">Share</th></tr></thead>
+      <tbody>
+      {% set total_svc = ai_billing.total or 1 %}
+      {% for s in ai_billing.by_service %}
+      <tr>
+        <td><div style="display:flex;align-items:center;gap:8px;">
+          <div style="width:{{ [(s.cost / max_svc * 80)|int, 4]|max }}px;height:6px;background:var(--accent);border-radius:3px;flex-shrink:0;"></div>
+          <span>{{ s.name }}</span>
+        </div></td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;">{{ s.cost|money }}</td>
+        <td style="text-align:right;color:var(--text-3);font-size:12px;">{{ "%.1f"|format(s.cost / total_svc * 100) }}%</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <section class="exhibit">
+    <div class="exhibit-head"><div><span class="exhibit-tag">By region</span><h2 class="exhibit-title">Regional breakdown</h2></div></div>
+    {% set max_reg = ai_billing.by_region[0].cost if ai_billing.by_region else 1 %}
+    <table class="data-table" style="width:100%;">
+      <thead><tr><th>Region</th><th style="text-align:right;">MTD spend</th><th style="text-align:right;">Share</th></tr></thead>
+      <tbody>
+      {% set total_reg = ai_billing.total or 1 %}
+      {% for r in ai_billing.by_region %}
+      <tr>
+        <td><div style="display:flex;align-items:center;gap:8px;">
+          <div style="width:{{ [(r.cost / max_reg * 80)|int, 4]|max }}px;height:6px;background:var(--accent-2,#f59e0b);border-radius:3px;flex-shrink:0;"></div>
+          <span class="mono" style="font-size:13px;">{{ r.name }}</span>
+        </div></td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;">{{ r.cost|money }}</td>
+        <td style="text-align:right;color:var(--text-3);font-size:12px;">{{ "%.1f"|format(r.cost / total_reg * 100) }}%</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  var daily = {{ ai_billing.daily | tojson }};
+  var labels = daily.map(function(d){ return d.date.slice(5); });
+  var values = daily.map(function(d){ return d.cost; });
+  var ctx = document.getElementById('aiDailyChart').getContext('2d');
+  new Chart(ctx, {
+    type: 'bar',
+    data: { labels: labels, datasets: [{ label: 'Daily AI spend ($)', data: values,
+      backgroundColor: 'rgba(5,163,100,0.25)', borderColor: 'rgba(5,163,100,0.9)',
+      borderWidth: 1, borderRadius: 2 }] },
+    options: { responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { callback: function(v){ return '$'+v.toLocaleString(); } } },
+                x: { ticks: { maxTicksLimit: 10, maxRotation: 0 } } } }
+  });
+  {% if ai_trend %}
+  var trendData = {{ ai_trend | tojson }};
+  var ctx2 = document.getElementById('aiTrendChart').getContext('2d');
+  new Chart(ctx2, {
+    type: 'bar',
+    data: { labels: trendData.map(function(d){ return d.month; }),
+      datasets: [{ data: trendData.map(function(d){ return d.cost; }),
+        backgroundColor: trendData.map(function(d,i){ return i===trendData.length-1?'rgba(5,163,100,0.5)':'rgba(99,102,241,0.3)'; }),
+        borderColor: trendData.map(function(d,i){ return i===trendData.length-1?'rgba(5,163,100,1)':'rgba(99,102,241,0.8)'; }),
+        borderWidth: 1, borderRadius: 3 }] },
+    options: { responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { callback: function(v){ return '$'+v.toLocaleString(); } } },
+                x: { ticks: { maxRotation: 0 } } } }
+  });
+  {% endif %}
+});
+</script>
+{% endif %}
+
+<section class="exhibit">
+  <div class="exhibit-head">
+    <span class="exhibit-tag">SCENARIO · WHAT-IF</span>
+    <h2 class="exhibit-title">Model &amp; usage</h2>
+    <p class="exhibit-sub">Pick a model and describe a typical request. Estimates update as you type.</p>
+  </div>
+
+  <form id="calc-form" class="create-form" style="grid-template-columns:repeat(3,1fr);">
+    <label>Model
+      <select name="model_id" id="f-model">
+        {% for grp in providers %}
+        <optgroup label="{{ grp.provider }}{% if grp.provider == 'Google' %} (AI Studio / GCP Vertex AI){% endif %}">
+          {% for m in grp.models %}
+          <option value="{{ m.id }}" {% if m.id == default_model_id %}selected{% endif %}>
+            {{ m.name }} — ${{ "%.2f"|format(m.input_per_m) }}/${{ "%.2f"|format(m.output_per_m) }} per M
+          </option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Input tokens / request
+      <input type="number" id="f-input" min="0" step="1" placeholder="e.g. 2000" />
+    </label>
+    <label>Output tokens / request
+      <input type="number" id="f-output" min="0" step="1" placeholder="e.g. 500" />
+    </label>
+    <label>Requests / month
+      <input type="number" id="f-requests" min="0" step="1" placeholder="e.g. 100000" />
+    </label>
+    <label>Cached input (%)
+      <input type="number" id="f-cached" min="0" max="100" step="1" placeholder="0" />
+    </label>
+    <label class="check-label">
+      <input type="checkbox" id="f-batch" />
+      Use batch / async API
+    </label>
+  </form>
+</section>
+
+<section class="kpi-row">
+  <div class="kpi kpi-accent">
+    <span class="kpi-label">Monthly cost</span>
+    <span class="kpi-value" id="kpi-monthly">—</span>
+    <span class="kpi-foot">with caching + batch applied</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">List price (no optimization)</span>
+    <span class="kpi-value" id="kpi-naive">—</span>
+    <span class="kpi-foot">no cache, no batch</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Savings</span>
+    <span class="kpi-value" id="kpi-savings">—</span>
+    <span class="kpi-foot" id="kpi-savings-pct">&nbsp;</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Cost / request</span>
+    <span class="kpi-value" id="kpi-per-request">—</span>
+    <span class="kpi-foot">input + output</span>
+  </div>
+</section>
+
+<section class="exhibit">
+  <div class="exhibit-head">
+    <span class="exhibit-tag">SELECTED MODEL</span>
+    <h2 class="exhibit-title" id="model-title">—</h2>
+    <p class="exhibit-sub" id="model-sub">&nbsp;</p>
+  </div>
+  <div id="model-via" style="padding:0 4px 16px;display:flex;gap:6px;flex-wrap:wrap;"></div>
+  <div id="model-notes" style="padding:0 4px 4px;font-size:12.5px;color:var(--text-3);"></div>
+</section>
+
+<section class="exhibit">
+  <div class="exhibit-head">
+    <span class="exhibit-tag">EXHIBIT · ALTERNATIVES</span>
+    <h2 class="exhibit-title">Same tier &amp; one tier down</h2>
+    <p class="exhibit-sub">Ranked by monthly cost under the same scenario above. Click a row to switch to that model.</p>
+  </div>
+  <table class="data-table tight">
+    <thead>
+      <tr><th>Model</th><th>Provider</th><th>Tier</th><th style="text-align:right;">Monthly cost</th><th style="text-align:right;">vs. selected</th></tr>
+    </thead>
+    <tbody id="alt-rows">
+      <tr><td colspan="5" style="color:var(--text-3);">Enter usage above to see estimates.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<script>
+(function () {
+  var form = document.getElementById('calc-form');
+  var elModel = document.getElementById('f-model');
+  var elInput = document.getElementById('f-input');
+  var elOutput = document.getElementById('f-output');
+  var elRequests = document.getElementById('f-requests');
+  var elCached = document.getElementById('f-cached');
+  var elBatch = document.getElementById('f-batch');
+
+  var fmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
+  var fmtInt = new Intl.NumberFormat('en-US');
+
+  function render(data) {
+    document.getElementById('kpi-monthly').textContent = fmt.format(data.breakdown.monthly_cost);
+    document.getElementById('kpi-naive').textContent = fmt.format(data.breakdown.monthly_cost_naive);
+    var savings = data.breakdown.monthly_cost_naive - data.breakdown.monthly_cost;
+    var pct = data.breakdown.monthly_cost_naive > 0 ? (savings / data.breakdown.monthly_cost_naive * 100) : 0;
+    document.getElementById('kpi-savings').textContent = fmt.format(savings);
+    document.getElementById('kpi-savings-pct').textContent = pct.toFixed(0) + '% vs. list price';
+    var perReq = data.scenario.requests_per_month > 0
+      ? data.breakdown.monthly_cost / data.scenario.requests_per_month : 0;
+    document.getElementById('kpi-per-request').textContent = fmt.format(perReq);
+
+    document.getElementById('model-title').textContent = data.model.name;
+    document.getElementById('model-sub').textContent =
+      data.model.provider + ' · ' + data.model.tier + ' tier · ' + fmtInt.format(data.model.context_window) + '-token context';
+
+    var via = document.getElementById('model-via');
+    via.innerHTML = '';
+    (data.model.available_via || []).forEach(function (v) {
+      var span = document.createElement('span');
+      var isGcp = /gcp|vertex/i.test(v);
+      span.textContent = v;
+      span.style.cssText = 'font-size:11px;padding:3px 8px;border-radius:99px;font-weight:600;' +
+        (isGcp ? 'background:#e8f0fe;color:#1a56b0;' : 'background:var(--surface-2);color:var(--text-2);');
+      via.appendChild(span);
+    });
+
+    var notesEl = document.getElementById('model-notes');
+    var notes = [];
+    if (data.model.notes) notes.push(data.model.notes);
+    notes = notes.concat(data.breakdown.notes || []);
+    notesEl.textContent = notes.join(' ');
+
+    var rows = document.getElementById('alt-rows');
+    rows.innerHTML = '';
+    data.alternatives.forEach(function (a) {
+      var tr = document.createElement('tr');
+      tr.style.cursor = 'pointer';
+      if (a.model_id === data.model.id) tr.style.background = 'var(--surface-2)';
+      var delta = a.monthly_cost - data.breakdown.monthly_cost;
+      var deltaText = a.model_id === data.model.id ? 'selected'
+        : (delta <= 0 ? fmt.format(-delta) + ' cheaper' : fmt.format(delta) + ' more');
+      tr.innerHTML =
+        '<td>' + a.model_name + '</td>' +
+        '<td>' + a.provider + '</td>' +
+        '<td>' + a.tier + '</td>' +
+        '<td style="text-align:right;">' + fmt.format(a.monthly_cost) + '</td>' +
+        '<td style="text-align:right;color:' + (delta < 0 ? 'var(--ok)' : 'var(--text-3)') + ';">' + deltaText + '</td>';
+      tr.addEventListener('click', function () {
+        elModel.value = a.model_id;
+        recalc();
+      });
+      rows.appendChild(tr);
+    });
+  }
+
+  function hasUsage() {
+    return (elInput.value && Number(elInput.value) > 0)
+      || (elOutput.value && Number(elOutput.value) > 0)
+      || (elRequests.value && Number(elRequests.value) > 0);
+  }
+
+  function recalc() {
+    if (!hasUsage()) return;   // nothing typed yet — leave the placeholder state alone
+    var body = new URLSearchParams({
+      model_id: elModel.value,
+      input_tokens: elInput.value || '0',
+      output_tokens: elOutput.value || '0',
+      requests_per_month: elRequests.value || '0',
+      cached_pct: elCached.value || '0',
+      use_batch: elBatch.checked ? 'true' : 'false',
+    });
+    fetch('/ai-costs/calculate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    }).then(function (r) { return r.json(); }).then(render);
+  }
+
+  var debounced;
+  form.addEventListener('input', function () {
+    clearTimeout(debounced);
+    debounced = setTimeout(recalc, 200);
+  });
+  form.addEventListener('change', recalc);
+  // No auto-calculation on load — the page starts blank until usage is entered,
+  // so it's never mistaken for a live number pulled from a connected account.
+})();
+</script>
+
+{% endblock %}

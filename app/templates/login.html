@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sign in · CloudFinOps by devkraft</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:     #f7f5f2;
+      --bg2:    #f0ede8;
+      --bg3:    #e8e4de;
+      --card:   #ffffff;
+      --card2:  #f4f1ed;
+      --border: rgba(0,0,0,.08);
+      --border2: rgba(0,0,0,.13);
+      --text1:  #0d1a0f;
+      --text2:  #3d4a3f;
+      --text3:  #7a8a7c;
+      --green:  #0a6e3a;
+      --green2: #0d8a4a;
+      --orange: #e87422;
+      --orange2:#c8621c;
+      --red:    #a02822;
+    }
+
+    html, body { height: 100%; }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text1);
+      -webkit-font-smoothing: antialiased;
+      display: flex;
+      min-height: 100vh;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    /* ── LEFT PANEL ── */
+    .left-panel {
+      width: 52%;
+      background: var(--bg2);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 48px 56px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .left-panel::before {
+      content: '';
+      position: absolute;
+      top: -100px; left: -100px;
+      width: 600px; height: 600px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse, rgba(10,110,58,.07) 0%, transparent 70%);
+      pointer-events: none;
+    }
+    .left-panel::after {
+      content: '';
+      position: absolute;
+      bottom: -150px; right: -100px;
+      width: 500px; height: 500px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse, rgba(232,116,34,.06) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .lp-brand {
+      display: flex; align-items: center; gap: 10px;
+      font-size: 18px; font-weight: 800; color: var(--text1);
+      position: relative; z-index: 1;
+    }
+    .lp-brand-icon {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: #0d3d20;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 17px; font-weight: 900; color: #fff;
+    }
+    .lp-brand-sub { font-size: 12px; color: var(--orange); font-weight: 500; margin-left: 2px; }
+
+    .lp-content {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      position: relative; z-index: 1;
+      padding: 40px 0;
+    }
+
+    .lp-badge {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 5px 12px; border-radius: 999px;
+      border: 1px solid rgba(10,110,58,.25);
+      background: rgba(10,110,58,.07);
+      font-size: 11px; font-weight: 700; color: var(--green);
+      margin-bottom: 24px; letter-spacing: .04em; text-transform: uppercase;
+      width: fit-content;
+    }
+    .lp-badge-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green2); }
+
+    .lp-content h1 {
+      font-size: clamp(30px, 3.5vw, 44px);
+      font-weight: 900; line-height: 1.1; letter-spacing: -.02em;
+      color: var(--text1);
+      margin-bottom: 16px;
+    }
+    .lp-content p {
+      font-size: 16px; color: var(--text2); line-height: 1.65;
+      max-width: 420px; margin-bottom: 40px;
+    }
+
+    /* Mini stats */
+    .lp-stats {
+      display: grid; grid-template-columns: 1fr 1fr;
+      gap: 14px; margin-bottom: 40px;
+    }
+    .lp-stat {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px 20px;
+    }
+    .lp-stat-num {
+      font-size: 26px; font-weight: 800; letter-spacing: -.02em;
+      color: var(--text1);
+    }
+    .lp-stat-lbl { font-size: 12px; color: var(--text3); margin-top: 4px; font-weight: 500; }
+
+    /* Mini testimonial */
+    .lp-quote {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 20px 22px;
+    }
+    .lp-quote-text {
+      font-size: 14px; color: var(--text2); line-height: 1.7;
+      font-style: italic; margin-bottom: 14px;
+    }
+    .lp-quote-author { display: flex; align-items: center; gap: 10px; }
+    .lp-avatar {
+      width: 34px; height: 34px; border-radius: 50%;
+      background: #0d3d20;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 800; color: #fff; flex-shrink: 0;
+    }
+    .lp-author-name { font-size: 13px; font-weight: 700; color: var(--text1); }
+    .lp-author-role { font-size: 11px; color: var(--text3); margin-top: 2px; }
+
+    /* Cloud provider strip */
+    .lp-clouds {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      margin-top: 32px;
+    }
+    .lp-cloud-label { font-size: 11px; color: var(--text3); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+    .lp-cloud-chip {
+      display: flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--card);
+      font-size: 12px; font-weight: 600; color: var(--text2);
+    }
+    .lp-cloud-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+
+    .lp-footer {
+      display: flex; align-items: center; gap: 16px;
+      font-size: 11px; color: var(--text3);
+      position: relative; z-index: 1;
+    }
+    .lp-footer a { color: var(--text3); transition: color .15s; }
+    .lp-footer a:hover { color: var(--text2); }
+    .lp-footer-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--text3); }
+
+    /* ── RIGHT PANEL ── */
+    .right-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 48px 40px;
+      background: var(--bg);
+      position: relative;
+    }
+
+    .right-panel::before {
+      content: '';
+      position: absolute;
+      top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 500px; height: 500px; border-radius: 50%;
+      background: radial-gradient(ellipse, rgba(10,110,58,.04) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .auth-card {
+      width: 100%; max-width: 400px;
+      position: relative; z-index: 1;
+    }
+
+    .auth-head { margin-bottom: 32px; }
+    .auth-head h2 {
+      font-size: 26px; font-weight: 800; letter-spacing: -.02em;
+      margin-bottom: 6px; color: var(--text1);
+    }
+    .auth-head p { font-size: 14px; color: var(--text2); line-height: 1.6; }
+
+    /* Error / success */
+    .auth-alert {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 12px 14px; border-radius: 10px;
+      font-size: 13px; font-weight: 500;
+      margin-bottom: 20px;
+    }
+    .auth-alert.error { background: rgba(160,40,34,.08); border: 1px solid rgba(160,40,34,.2); color: var(--red); }
+    .auth-alert.success { background: rgba(10,110,58,.08); border: 1px solid rgba(10,110,58,.2); color: var(--green); }
+
+    /* Form */
+    .auth-form { display: flex; flex-direction: column; gap: 18px; }
+
+    .field-group { display: flex; flex-direction: column; gap: 6px; }
+
+    .field-label {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 13px; font-weight: 600; color: var(--text2);
+    }
+    .field-label a {
+      font-size: 12px; color: var(--orange); font-weight: 500;
+      transition: color .15s;
+    }
+    .field-label a:hover { color: var(--orange2); }
+
+    .field-input {
+      width: 100%; padding: 12px 14px;
+      background: var(--card); border: 1px solid var(--border2);
+      border-radius: 10px; color: var(--text1);
+      font-size: 14px; font-family: inherit;
+      transition: border-color .2s, box-shadow .2s;
+      outline: none;
+    }
+    .field-input::placeholder { color: var(--text3); }
+    .field-input:focus {
+      border-color: var(--green2);
+      box-shadow: 0 0 0 3px rgba(10,110,58,.12);
+    }
+
+    /* Password wrapper with toggle */
+    .password-wrap { position: relative; }
+    .password-wrap .field-input { padding-right: 44px; }
+    .pw-toggle {
+      position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+      background: none; border: none; cursor: pointer; color: var(--text3);
+      display: flex; align-items: center; padding: 4px;
+      transition: color .15s;
+    }
+    .pw-toggle:hover { color: var(--text2); }
+
+    /* Remember me */
+    .remember-row {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 13px; color: var(--text2); cursor: pointer;
+    }
+    .remember-row input[type="checkbox"] {
+      width: 16px; height: 16px; accent-color: var(--orange);
+      cursor: pointer; border-radius: 4px;
+    }
+
+    /* Submit button */
+    .btn-signin {
+      width: 100%; padding: 13px;
+      background: var(--orange);
+      color: #fff; font-size: 15px; font-weight: 700;
+      border: none; border-radius: 10px; cursor: pointer;
+      transition: all .2s; box-shadow: 0 4px 20px rgba(232,116,34,.25);
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .btn-signin:hover {
+      background: var(--orange2);
+      transform: translateY(-1px);
+      box-shadow: 0 8px 30px rgba(232,116,34,.35);
+    }
+    .btn-signin:active { transform: translateY(0); }
+
+    /* Divider */
+    .auth-divider {
+      display: flex; align-items: center; gap: 12px;
+      font-size: 12px; color: var(--text3);
+    }
+    .auth-divider::before, .auth-divider::after {
+      content: ''; flex: 1; height: 1px; background: var(--border);
+    }
+
+    /* SSO button */
+    .btn-sso {
+      width: 100%; padding: 12px;
+      background: var(--card); border: 1px solid var(--border2);
+      color: var(--text2); font-size: 14px; font-weight: 600;
+      border-radius: 10px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      transition: all .2s; font-family: inherit;
+    }
+    .btn-sso:hover { background: var(--card2); border-color: rgba(0,0,0,.2); color: var(--text1); }
+
+    /* Footer link */
+    .auth-signup-row {
+      text-align: center; font-size: 13px; color: var(--text3);
+      margin-top: 8px;
+    }
+    .auth-signup-row a {
+      color: var(--orange); font-weight: 600; transition: color .15s;
+    }
+    .auth-signup-row a:hover { color: var(--orange2); }
+
+    /* Trust strip */
+    .auth-trust {
+      display: flex; align-items: center; justify-content: center; gap: 16px;
+      margin-top: 32px; flex-wrap: wrap;
+    }
+    .trust-pill {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 11px; color: var(--text3); font-weight: 600;
+    }
+    .trust-pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green2); }
+
+    /* Loading spinner */
+    .spinner {
+      width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.4);
+      border-top-color: #fff; border-radius: 50%;
+      animation: spin .6s linear infinite; display: none;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Responsive */
+    @media (max-width: 900px) {
+      body { flex-direction: column; }
+      .left-panel { width: 100%; padding: 32px 24px; min-height: auto; }
+      .lp-stats { grid-template-columns: 1fr 1fr; }
+      .lp-quote { display: none; }
+      .lp-content h1 { font-size: 28px; }
+      .right-panel { padding: 40px 24px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── LEFT PANEL ── -->
+<div class="left-panel">
+  <a href="/landing" class="lp-brand">
+    <div class="lp-brand-icon">C</div>
+    CloudFinOps<span class="lp-brand-sub">&nbsp;by devkraft</span>
+  </a>
+
+  <div class="lp-content">
+    <div class="lp-badge">
+      <span class="lp-badge-dot"></span>
+      FinOps Autopilot · Live
+    </div>
+
+    <h1>Your cloud costs,<br>finally under control.</h1>
+    <p>Connect your AWS, Azure, or GCP account in under 5 minutes and start uncovering savings you didn't know existed.</p>
+
+    <div class="lp-stats">
+      <div class="lp-stat">
+        <div class="lp-stat-num">50%+</div>
+        <div class="lp-stat-lbl">Avg savings identified</div>
+      </div>
+      <div class="lp-stat">
+        <div class="lp-stat-num">5 min</div>
+        <div class="lp-stat-lbl">Time to first insight</div>
+      </div>
+      <div class="lp-stat">
+        <div class="lp-stat-num">$4B+</div>
+        <div class="lp-stat-lbl">Cloud spend managed</div>
+      </div>
+      <div class="lp-stat">
+        <div class="lp-stat-num">98%</div>
+        <div class="lp-stat-lbl">Cost allocation coverage</div>
+      </div>
+    </div>
+
+    <div class="lp-quote">
+      <p class="lp-quote-text">"CloudFinOps gave us full visibility across all three cloud providers within a week. We identified $28K in monthly savings we didn't even know existed."</p>
+      <div class="lp-quote-author">
+        <div class="lp-avatar">RK</div>
+        <div>
+          <div class="lp-author-name">Rohit Kumar</div>
+          <div class="lp-author-role">Head of Infrastructure · TechCorp</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="lp-clouds">
+      <span class="lp-cloud-label">Works with</span>
+      <div class="lp-cloud-chip"><span class="lp-cloud-dot" style="background:#f97316;"></span>AWS</div>
+      <div class="lp-cloud-chip"><span class="lp-cloud-dot" style="background:#0078d4;"></span>Azure</div>
+      <div class="lp-cloud-chip"><span class="lp-cloud-dot" style="background:#4285f4;"></span>GCP</div>
+      <div class="lp-cloud-chip"><span class="lp-cloud-dot" style="background:#10a37f;"></span>OpenAI</div>
+    </div>
+  </div>
+
+  <div class="lp-footer">
+    <a href="/landing">Home</a>
+    <span class="lp-footer-dot"></span>
+    <a href="#">Privacy</a>
+    <span class="lp-footer-dot"></span>
+    <a href="#">Terms</a>
+    <span class="lp-footer-dot"></span>
+    <span>© 2026 CloudFinOps by devkraft</span>
+  </div>
+</div>
+
+<!-- ── RIGHT PANEL ── -->
+<div class="right-panel">
+  <div class="auth-card">
+    <div class="auth-head">
+      <h2>Welcome back</h2>
+      <p>Sign in to your CloudFinOps workspace to continue.</p>
+    </div>
+
+    {% if error %}
+    <div class="auth-alert error">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;margin-top:1px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+      <span>{{ error }}</span>
+    </div>
+    {% endif %}
+
+    {% if msg %}
+    <div class="auth-alert success">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;margin-top:1px;"><path d="M20 6L9 17l-5-5"/></svg>
+      <span>{{ msg }}</span>
+    </div>
+    {% endif %}
+
+    <form method="post" action="/login" class="auth-form" id="loginForm">
+      <input type="hidden" name="next" value="{{ next_url }}" />
+
+      <div class="field-group">
+        <div class="field-label">
+          <span>Work email</span>
+        </div>
+        <input
+          class="field-input"
+          type="email" name="email" id="emailInput"
+          required autocomplete="username"
+          autofocus placeholder="you@company.com"
+        />
+      </div>
+
+      <div class="field-group">
+        <div class="field-label">
+          <span>Password</span>
+          <a href="/forgot-password">Forgot password?</a>
+        </div>
+        <div class="password-wrap">
+          <input
+            class="field-input"
+            type="password" name="password" id="passwordInput"
+            required autocomplete="current-password"
+            placeholder="Enter your password"
+          />
+          <button type="button" class="pw-toggle" onclick="togglePassword()" id="pwToggle" aria-label="Show password">
+            <svg id="eyeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <label class="remember-row">
+        <input type="checkbox" name="remember" checked />
+        <span>Keep me signed in for 7 days</span>
+      </label>
+
+      <button type="submit" class="btn-signin" id="submitBtn">
+        <span id="btnText">Sign in</span>
+        <div class="spinner" id="spinner"></div>
+        <svg id="btnArrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+      </button>
+
+      <div class="auth-divider">or</div>
+
+      <button type="button" class="btn-sso" onclick="alert('SSO coming soon — contact your admin.')">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        Continue with SSO
+      </button>
+    </form>
+
+    <p class="auth-signup-row">
+      Don't have an account? <a href="/signup">Create one free →</a>
+    </p>
+
+    <div class="auth-trust">
+      <div class="trust-pill">
+        <span class="trust-pill-dot"></span>
+        SOC 2 Type II
+      </div>
+      <div class="trust-pill">
+        <span class="trust-pill-dot"></span>
+        ISO 27001
+      </div>
+      <div class="trust-pill">
+        <span class="trust-pill-dot"></span>
+        GDPR Ready
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  function togglePassword() {
+    var input = document.getElementById('passwordInput');
+    var icon = document.getElementById('eyeIcon');
+    if (input.type === 'password') {
+      input.type = 'text';
+      icon.innerHTML = '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>';
+    } else {
+      input.type = 'password';
+      icon.innerHTML = '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>';
+    }
+  }
+
+  document.getElementById('loginForm').addEventListener('submit', function() {
+    var btn = document.getElementById('submitBtn');
+    var text = document.getElementById('btnText');
+    var spinner = document.getElementById('spinner');
+    var arrow = document.getElementById('btnArrow');
+    text.textContent = 'Signing in...';
+    spinner.style.display = 'block';
+    arrow.style.display = 'none';
+    btn.style.opacity = '0.8';
+    btn.disabled = true;
+  });
+</script>
+
+</body>
+</html>

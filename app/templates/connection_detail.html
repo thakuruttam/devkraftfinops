@@ -1,0 +1,426 @@
+{% extends "base.html" %}
+{% block title %}{{ conn.display_name }} · Billing detail · CloudFinOps{% endblock %}
+{% block content %}
+
+<section class="hero hero-narrow">
+  <div class="hero-meta">
+    <a href="/connections" style="color:var(--text-3);text-decoration:none;">Cloud connections</a>
+    · {{ conn.display_name }}
+  </div>
+  <h1 class="hero-title">
+    <span class="cloud-pill cloud-{{ conn.cloud }}" style="font-size:14px;vertical-align:middle;margin-right:8px;">{{ conn.cloud|upper }}</span>
+    {{ conn.display_name }}
+  </h1>
+  <p class="hero-lede">
+    {% if conn.status == 'active' %}<span class="status-dot ok" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:4px;"></span>Active
+    {% elif conn.status == 'failed' %}<span style="color:var(--danger);">Failed</span>
+    {% else %}{{ conn.status }}{% endif %}
+    · {{ conn.sync_method_label }}
+    {% if conn.account_id %} · Account <code class="mono">{{ conn.account_id }}</code>{% endif %}
+  </p>
+  <div class="hero-actions">
+    {% set _u = request.state.current_user %}
+    {% if _u and _u.role != 'viewer' %}
+    <form method="post" action="/connections/{{ conn.id }}/sync" class="inline-form">
+      <button type="submit" class="btn btn-primary">Sync now</button>
+    </form>
+    <form method="post" action="/connections/{{ conn.id }}/delete" class="inline-form"
+          onsubmit="return confirm('Remove this connection?')">
+      <button type="submit" class="btn btn-ghost" style="color:var(--danger);border-color:var(--danger);">Remove</button>
+    </form>
+    {% endif %}
+    <a href="/connections/{{ conn.id }}/resources" class="btn btn-ghost">Resources →</a>
+    <a href="/connections/{{ conn.id }}/security" class="btn btn-ghost">🔒 Security →</a>
+  </div>
+</section>
+
+{% if billing_error %}
+<section class="exhibit">
+  <div class="conn-alert" style="margin:0;"><strong>Could not fetch live data ·</strong> {{ billing_error }}</div>
+</section>
+{% endif %}
+
+{% if billing %}
+
+{% if anomalies %}
+<section class="exhibit" style="border-left:3px solid var(--warn);">
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+    <strong style="color:var(--warn);">⚠ {{ anomalies|length }} cost spike{{ 's' if anomalies|length > 1 }} detected vs last period</strong>
+  </div>
+  {% for a in anomalies %}
+  <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;">
+    <strong>{{ a.service }}</strong>
+    <span style="color:var(--danger);">+{{ a.pct }}%  (+{{ format_money(a.delta) }}/mo)</span>
+    <span style="color:var(--text-3);">{{ format_money(a.prev) }} → {{ format_money(a.current) }}</span>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="kpi-row">
+  <div class="kpi kpi-accent">
+    <span class="kpi-label">MTD spend</span>
+    <span class="kpi-value">{{ format_money(billing.total) }}</span>
+    <span class="kpi-foot">unblended cost · month to date</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">vs same period last month</span>
+    <span class="kpi-value" style="color:{{ 'var(--danger)' if billing.change_pct > 0 else 'var(--ok)' }}">
+      {{ '+' if billing.change_pct > 0 else '' }}{{ billing.change_pct }}%
+    </span>
+    <span class="kpi-foot">{{ format_money(billing.prev_total) }} prior period</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Daily average</span>
+    <span class="kpi-value">{{ format_money(billing.daily_avg) }}</span>
+    <span class="kpi-foot">per day (MTD avg)</span>
+  </div>
+  {% if forecast %}
+  <div class="kpi" style="border-left:2px dashed var(--border);">
+    <span class="kpi-label">Month-end forecast</span>
+    <span class="kpi-value" style="color:var(--text-2);">~{{ format_money(forecast.eom) }}</span>
+    <span class="kpi-foot">{{ forecast.days_remaining }}d left · {{ forecast.pct_month }}% through month</span>
+  </div>
+  {% endif %}
+  <div class="kpi">
+    <span class="kpi-label">Top service</span>
+    <span class="kpi-value" style="font-size:15px;">{{ billing.by_service[0].name.split(' ')[0] if billing.by_service else '—' }}</span>
+    <span class="kpi-foot">{{ format_money(billing.by_service[0].cost) if billing.by_service else '' }}</span>
+  </div>
+</section>
+
+{% if conn.monthly_budget_usd and conn.monthly_budget_usd > 0 %}
+{% set budget_pct = [(billing.total / conn.monthly_budget_usd * 100)|int, 100]|min %}
+{% set budget_color = 'var(--danger)' if budget_pct >= 90 else ('var(--warn)' if budget_pct >= 70 else 'var(--ok)') %}
+<section class="exhibit" style="padding:14px 20px;">
+  <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:13px;">
+    <strong>Monthly budget: {{ format_money(conn.monthly_budget_usd) }}</strong>
+    <span style="color:{{ budget_color }};font-weight:600;">{{ budget_pct }}% used · {{ format_money(billing.total) }} of {{ format_money(conn.monthly_budget_usd) }}</span>
+  </div>
+  <div style="background:var(--surface-2);border-radius:4px;height:8px;overflow:hidden;">
+    <div style="width:{{ budget_pct }}%;height:100%;background:{{ budget_color }};border-radius:4px;"></div>
+  </div>
+  {% if budget_pct >= 90 %}<p style="margin:6px 0 0;font-size:12px;color:var(--danger);">⚠ Over 90% of budget — review spend immediately.</p>
+  {% elif budget_pct >= 70 %}<p style="margin:6px 0 0;font-size:12px;color:var(--warn);">Budget alert: 70% threshold reached.</p>{% endif %}
+</section>
+{% endif %}
+
+<section class="exhibit">
+  <div class="exhibit-head"><div>
+    <span class="exhibit-tag">Spend trend</span>
+    <h2 class="exhibit-title">Daily cost — month to date</h2>
+  </div></div>
+  <div style="height:220px;position:relative;"><canvas id="dailyChart"></canvas></div>
+</section>
+
+{% if trend %}
+<section class="exhibit">
+  <div class="exhibit-head"><div>
+    <span class="exhibit-tag">Historical</span>
+    <h2 class="exhibit-title">Monthly spend — last 6 months</h2>
+  </div></div>
+  <div style="height:200px;position:relative;"><canvas id="trendChart"></canvas></div>
+</section>
+{% endif %}
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+  <section class="exhibit">
+    <div class="exhibit-head"><div><span class="exhibit-tag">By service</span><h2 class="exhibit-title">Top services</h2></div></div>
+    {% set max_svc = billing.by_service[0].cost if billing.by_service else 1 %}
+    <table class="data-table" style="width:100%;">
+      <thead><tr><th>Service</th><th style="text-align:right;">MTD spend</th><th style="text-align:right;">Share</th></tr></thead>
+      <tbody>
+      {% set total_svc = billing.total or 1 %}
+      {% for s in billing.by_service %}
+      <tr>
+        <td><div style="display:flex;align-items:center;gap:8px;">
+          <div style="width:{{ [(s.cost / max_svc * 80)|int, 4]|max }}px;height:6px;background:var(--accent);border-radius:3px;flex-shrink:0;"></div>
+          <span>{{ s.name }}</span>
+        </div></td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;">{{ format_money(s.cost) }}</td>
+        <td style="text-align:right;color:var(--text-3);font-size:12px;">{{ "%.1f"|format(s.cost / total_svc * 100) }}%</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <section class="exhibit">
+    <div class="exhibit-head"><div><span class="exhibit-tag">By region</span><h2 class="exhibit-title">Regional breakdown</h2></div></div>
+    {% set max_reg = billing.by_region[0].cost if billing.by_region else 1 %}
+    <table class="data-table" style="width:100%;">
+      <thead><tr><th>Region</th><th style="text-align:right;">MTD spend</th><th style="text-align:right;">Share</th></tr></thead>
+      <tbody>
+      {% set total_reg = billing.total or 1 %}
+      {% for r in billing.by_region %}
+      <tr>
+        <td><div style="display:flex;align-items:center;gap:8px;">
+          <div style="width:{{ [(r.cost / max_reg * 80)|int, 4]|max }}px;height:6px;background:var(--accent-2,#f59e0b);border-radius:3px;flex-shrink:0;"></div>
+          <span class="mono" style="font-size:13px;">{{ r.name }}</span>
+        </div></td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;">{{ format_money(r.cost) }}</td>
+        <td style="text-align:right;color:var(--text-3);font-size:12px;">{{ "%.1f"|format(r.cost / total_reg * 100) }}%</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+
+{% if recommendations %}
+{% set kind_colors = {'commitment': '#3b82f6', 'architecture': '#8b5cf6', 'rightsize': '#f59e0b', 'waste': '#ef4444', 'anomaly': '#f97316'} %}
+{% set effort_colors = {'low': 'var(--success)', 'medium': 'var(--warn)', 'high': 'var(--danger)'} %}
+{% set conf_colors = {'high': 'var(--success)', 'medium': 'var(--warn)', 'low': 'var(--text-3)'} %}
+{% set effort_desc = {'low': 'Can be done in under an hour with no code changes.', 'medium': 'Requires planning, testing, or minor code/config changes.', 'high': 'Significant engineering effort — architecture or migration work.'} %}
+{% set conf_desc = {'high': 'Strong signal from billing data — savings are very likely.', 'medium': 'Savings likely but depend on workload patterns.', 'low': 'Estimated — validate with your own usage metrics first.'} %}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div>
+      <span class="exhibit-tag">Cost Optimisation</span>
+      <h2 class="exhibit-title">Cost optimisation actions</h2>
+      <p class="exhibit-sub">{{ recommendations|length }} actions specific to your spend · click <strong>Take action →</strong> to open the relevant console.</p>
+    </div>
+    <div style="text-align:right;">
+      <div style="font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px;">Total potential savings</div>
+      <div style="font-size:26px;font-weight:700;color:var(--accent);letter-spacing:-.02em;">{{ format_money(recommendations|sum(attribute='est_savings')) }}</div>
+      <div style="font-size:11px;color:var(--text-3);">per month</div>
+    </div>
+  </div>
+  <div style="display:grid;gap:10px;">
+  {% for rec in recommendations %}
+  {% set rid = 'rec-detail-' ~ loop.index %}
+  {% set savings_pct = ((rec.est_savings / rec.current_monthly * 100)|int) if rec.current_monthly > 0 else 0 %}
+  {% set after_monthly = rec.current_monthly - rec.est_savings %}
+  <div style="border:1px solid var(--line);border-radius:10px;padding:16px 20px;background:var(--surface);">
+    <div style="display:grid;grid-template-columns:1fr auto;gap:16px;align-items:start;">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+          <span style="background:{{ kind_colors.get(rec.kind,'#6b7280') }}18;color:{{ kind_colors.get(rec.kind,'#6b7280') }};font-size:11px;padding:3px 9px;border-radius:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;">{{ rec.kind }}</span>
+          <span style="font-size:12px;color:var(--text-3);font-weight:500;">{{ rec.service }}</span>
+          <span style="font-size:11px;color:{{ conf_colors.get(rec.confidence,'var(--text-3)') }};padding:2px 7px;background:var(--surface-2);border-radius:8px;">● {{ rec.confidence }} confidence</span>
+          <span style="font-size:11px;color:var(--text-3);padding:2px 7px;background:var(--surface-2);border-radius:8px;">{{ rec.effort }} effort</span>
+        </div>
+        <h4 style="margin:0 0 6px;font-size:15px;font-weight:600;color:var(--text);">{{ rec.title }}</h4>
+        <p style="margin:0 0 10px;font-size:13px;color:var(--text-2);line-height:1.55;">{{ rec.description }}</p>
+        <div style="background:var(--surface-2);border:1px solid var(--line-soft);border-radius:8px;padding:10px 14px;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);margin-bottom:5px;">Step-by-step action</div>
+          <p style="margin:0;font-size:13px;color:var(--text-2);font-weight:500;">{{ rec.action }}</p>
+        </div>
+      </div>
+      <div style="text-align:right;min-width:120px;flex-shrink:0;">
+        {% if rec.est_savings > 0 %}
+        <div style="font-size:24px;font-weight:700;color:var(--accent);letter-spacing:-.02em;">{{ format_money(rec.est_savings) }}</div>
+        <div style="font-size:11px;color:var(--text-3);margin-bottom:4px;">savings / mo</div>
+        {% if rec.current_monthly > 0 %}
+        <div style="font-size:11px;color:var(--text-3);">Current: {{ format_money(rec.current_monthly) }}/mo</div>
+        {% endif %}
+        {% endif %}
+        <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;align-items:flex-end;">
+          {% if conn.cloud == 'aws' %}
+          <a href="https://console.aws.amazon.com" target="_blank" rel="noopener"
+             class="btn btn-primary" style="font-size:12px;padding:6px 12px;display:inline-flex;align-items:center;gap:5px;">
+            Take action
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+          </a>
+          {% elif conn.cloud == 'azure' %}
+          <a href="https://portal.azure.com" target="_blank" rel="noopener"
+             class="btn btn-primary" style="font-size:12px;padding:6px 12px;display:inline-flex;align-items:center;gap:5px;">
+            Take action
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+          </a>
+          {% elif conn.cloud == 'gcp' %}
+          <a href="https://console.cloud.google.com" target="_blank" rel="noopener"
+             class="btn btn-primary" style="font-size:12px;padding:6px 12px;display:inline-flex;align-items:center;gap:5px;">
+            Take action
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+          </a>
+          {% endif %}
+          <button onclick="toggleRecDetail('{{ rid }}')" id="{{ rid }}-btn"
+                  style="font-size:12px;padding:5px 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface-2);color:var(--text-2);cursor:pointer;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">
+            Details
+            <svg id="{{ rid }}-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="transition:transform .2s;"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    {# ── Details panel ────────────────────────────────────────────── #}
+    <div id="{{ rid }}" style="display:none;margin-top:14px;border-top:1px solid var(--line);padding-top:14px;">
+
+      {# Savings breakdown KPIs #}
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;">
+        <div style="background:var(--surface-2);border:1px solid var(--line-soft);border-radius:8px;padding:12px 14px;text-align:center;">
+          <div style="font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">Monthly savings</div>
+          <div style="font-size:20px;font-weight:700;color:var(--accent);">{{ format_money(rec.est_savings) }}</div>
+          <div style="font-size:11px;color:var(--text-3);">per month</div>
+        </div>
+        <div style="background:var(--surface-2);border:1px solid var(--line-soft);border-radius:8px;padding:12px 14px;text-align:center;">
+          <div style="font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">Annual savings</div>
+          <div style="font-size:20px;font-weight:700;color:var(--accent);">{{ format_money(rec.est_savings * 12) }}</div>
+          <div style="font-size:11px;color:var(--text-3);">per year</div>
+        </div>
+        <div style="background:var(--surface-2);border:1px solid var(--line-soft);border-radius:8px;padding:12px 14px;text-align:center;">
+          <div style="font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">Savings rate</div>
+          <div style="font-size:20px;font-weight:700;color:var(--accent);">{% if savings_pct > 0 %}{{ savings_pct }}%{% else %}—{% endif %}</div>
+          <div style="font-size:11px;color:var(--text-3);">of current spend</div>
+        </div>
+      </div>
+
+      {# Before / After spend bar #}
+      {% if rec.current_monthly > 0 %}
+      <div style="background:var(--surface-2);border:1px solid var(--line-soft);border-radius:8px;padding:12px 14px;margin-bottom:14px;">
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);margin-bottom:10px;">Where the savings come from · {{ rec.service }}</div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-3);margin-bottom:4px;">
+          <span>Current spend</span>
+          <span>{{ format_money(rec.current_monthly) }}/mo</span>
+        </div>
+        <div style="background:var(--line);border-radius:4px;height:10px;overflow:hidden;margin-bottom:8px;position:relative;">
+          <div style="width:100%;height:100%;background:#ef444440;border-radius:4px;"></div>
+          <div style="position:absolute;top:0;left:0;width:{{ [100 - savings_pct, 0]|max }}%;height:100%;background:var(--ok);border-radius:4px 0 0 4px;"></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <div style="width:10px;height:10px;border-radius:2px;background:var(--ok);flex-shrink:0;"></div>
+            <span>After optimisation: <strong>{{ format_money(after_monthly) }}/mo</strong></span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <div style="width:10px;height:10px;border-radius:2px;background:#ef444440;border:1px solid #ef4444;flex-shrink:0;"></div>
+            <span>Saving: <strong style="color:var(--accent);">{{ format_money(rec.est_savings) }}/mo</strong></span>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+
+      {# Confidence & effort context #}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div style="background:var(--surface-2);border:1px solid var(--line-soft);border-radius:8px;padding:12px 14px;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:{{ conf_colors.get(rec.confidence,'var(--text-3)') }};margin-bottom:5px;">● {{ rec.confidence }} confidence</div>
+          <p style="margin:0;font-size:12px;color:var(--text-2);line-height:1.5;">{{ conf_desc.get(rec.confidence, '') }}</p>
+        </div>
+        <div style="background:var(--surface-2);border:1px solid var(--line-soft);border-radius:8px;padding:12px 14px;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);margin-bottom:5px;">{{ rec.effort }} effort</div>
+          <p style="margin:0;font-size:12px;color:var(--text-2);line-height:1.5;">{{ effort_desc.get(rec.effort, '') }}</p>
+        </div>
+      </div>
+
+    </div>{# end details panel #}
+  </div>
+  {% endfor %}
+  </div>
+</section>
+
+<script>
+function toggleRecDetail(id) {
+  var panel = document.getElementById(id);
+  var chevron = document.getElementById(id + '-chevron');
+  var open = panel.style.display !== 'none';
+  panel.style.display = open ? 'none' : 'block';
+  if (chevron) chevron.style.transform = open ? '' : 'rotate(180deg)';
+}
+</script>
+{% endif %}
+
+{% set _u = request.state.current_user %}
+{% if _u and _u.role != 'viewer' %}
+<section class="exhibit">
+  <div class="exhibit-head"><div>
+    <span class="exhibit-tag">Budget</span>
+    <h2 class="exhibit-title">Monthly budget alert</h2>
+    <p class="exhibit-sub">Set a monthly budget — you'll receive an email alert at 70% and 90% of spend.</p>
+  </div></div>
+  {% if conn.monthly_budget_usd and conn.monthly_budget_usd > 0 %}
+  <div style="margin-bottom:12px;padding:10px 14px;background:var(--accent-tint);border:1px solid var(--accent-line);border-radius:8px;font-size:13px;">
+    ✓ Budget currently set to <strong>{{ format_money(conn.monthly_budget_usd) }}/month</strong>. Email alerts go to <strong>{{ _u.email }}</strong>.
+  </div>
+  {% endif %}
+  <form method="post" action="/connections/{{ conn.id }}/budget" style="display:flex;gap:10px;align-items:flex-end;">
+    <label class="calc-field" style="margin:0;">
+      <span>Monthly budget (USD)</span>
+      <input type="number" name="budget" min="0" step="10"
+             value="{{ conn.monthly_budget_usd|int if conn.monthly_budget_usd else '' }}"
+             placeholder="e.g. 1500" style="width:160px;" />
+    </label>
+    <button type="submit" class="btn btn-primary">Save &amp; Alert</button>
+    {% if conn.monthly_budget_usd %}<button type="submit" name="budget" value="0" class="btn btn-ghost">Clear</button>{% endif %}
+  </form>
+</section>
+{% endif %}
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  var daily = {{ billing.daily | tojson }};
+  var labels = daily.map(function(d){ return d.date.slice(5); });
+  var values = daily.map(function(d){ return d.cost; });
+  var ctx = document.getElementById('dailyChart').getContext('2d');
+  new Chart(ctx, {
+    type: 'bar',
+    data: { labels: labels, datasets: [{ label: 'Daily spend ($)', data: values,
+      backgroundColor: 'rgba(5,163,100,0.25)', borderColor: 'rgba(5,163,100,0.9)',
+      borderWidth: 1, borderRadius: 2 }] },
+    options: { responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { callback: function(v){ return '$'+v.toLocaleString(); } } },
+                x: { ticks: { maxTicksLimit: 10, maxRotation: 0 } } } }
+  });
+  {% if trend %}
+  var trendData = {{ trend | tojson }};
+  var ctx2 = document.getElementById('trendChart').getContext('2d');
+  new Chart(ctx2, {
+    type: 'bar',
+    data: { labels: trendData.map(function(d){ return d.month; }),
+      datasets: [{ data: trendData.map(function(d){ return d.cost; }),
+        backgroundColor: trendData.map(function(d,i){ return i===trendData.length-1?'rgba(5,163,100,0.5)':'rgba(99,102,241,0.3)'; }),
+        borderColor: trendData.map(function(d,i){ return i===trendData.length-1?'rgba(5,163,100,1)':'rgba(99,102,241,0.8)'; }),
+        borderWidth: 1, borderRadius: 3 }] },
+    options: { responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { callback: function(v){ return '$'+v.toLocaleString(); } } },
+                x: { ticks: { maxRotation: 0 } } } }
+  });
+  {% endif %}
+});
+</script>
+
+{% elif not billing_error %}
+<section class="exhibit">
+  <div class="exhibit-head"><div><span class="exhibit-tag">Connection info</span><h2 class="exhibit-title">{{ conn.display_name }}</h2></div></div>
+  <div class="conn-meta" style="max-width:480px;">
+    <div class="conn-meta-row"><span class="conn-meta-key">Sync method</span><span class="conn-meta-val">{{ conn.sync_method_label }}</span></div>
+    {% if conn.role_arn %}<div class="conn-meta-row"><span class="conn-meta-key">IAM role</span><span class="conn-meta-val mono">{{ conn.role_arn }}</span></div>{% endif %}
+    {% if conn.aws_access_key_id %}<div class="conn-meta-row"><span class="conn-meta-key">Access Key</span><span class="conn-meta-val mono">{{ conn.aws_access_key_id[:8] }}••••••••••••</span></div>{% endif %}
+    <div class="conn-meta-row"><span class="conn-meta-key">Monthly spend</span><span class="conn-meta-val">{{ format_money(conn.monthly_spend_usd or 0) }}</span></div>
+    <div class="conn-meta-row"><span class="conn-meta-key">Last synced</span><span class="conn-meta-val">{{ conn.last_synced_at.strftime("%b %d %H:%M UTC") if conn.last_synced_at else "—" }}</span></div>
+  </div>
+  <div style="margin-top:16px;padding:14px 16px;background:var(--orange-tint);border:1px solid var(--orange-line);border-radius:8px;font-size:13px;color:var(--text-2);">
+    <strong style="color:var(--orange);">⚡ No live cost data yet.</strong>
+    Add your {{ conn.cloud|upper }} credentials (Access Key / IAM Role) under the sync settings and click <strong>Sync now</strong> above to pull live billing data and get cost optimisation recommendations.
+  </div>
+</section>
+{% endif %}
+
+{% set _u2 = request.state.current_user %}
+{% if _u2 and _u2.role != 'viewer' and not billing %}
+<section class="exhibit">
+  <div class="exhibit-head"><div>
+    <span class="exhibit-tag">Budget</span>
+    <h2 class="exhibit-title">Monthly budget alert</h2>
+    <p class="exhibit-sub">Set a monthly budget — you'll receive an email alert at 70% and 90%.</p>
+  </div></div>
+  {% if conn.monthly_budget_usd and conn.monthly_budget_usd > 0 %}
+  <div style="margin-bottom:12px;padding:10px 14px;background:var(--accent-tint);border:1px solid var(--accent-line);border-radius:8px;font-size:13px;">
+    ✓ Budget currently set to <strong>{{ format_money(conn.monthly_budget_usd) }}/month</strong>. You will be emailed when spend reaches 70% or 90%.
+  </div>
+  {% endif %}
+  <form method="post" action="/connections/{{ conn.id }}/budget" style="display:flex;gap:10px;align-items:flex-end;">
+    <label class="calc-field" style="margin:0;">
+      <span>Monthly budget (USD)</span>
+      <input type="number" name="budget" min="0" step="10"
+             value="{{ conn.monthly_budget_usd|int if conn.monthly_budget_usd else '' }}"
+             placeholder="e.g. 1500" style="width:160px;" />
+    </label>
+    <button type="submit" class="btn btn-primary">Save &amp; Alert</button>
+    {% if conn.monthly_budget_usd %}<button type="submit" name="budget" value="0" class="btn btn-ghost">Clear</button>{% endif %}
+  </form>
+</section>
+{% endif %}
+
+{% endblock %}

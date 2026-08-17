@@ -1,0 +1,224 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · CloudFinOps by devkraft{% endblock %}
+{% block content %}
+
+<section class="hero hero-narrow">
+  <div class="hero-meta">FinOps Autopilot · Overview</div>
+  <h1 class="hero-title">Cloud cost dashboard</h1>
+  <p class="hero-lede">
+    Real-time spend across all connected clouds · {{ connections|length }} connection{{ 's' if connections|length != 1 }}
+    {% if failed_conns %} · <span style="color:var(--danger);">{{ failed_conns }} failed</span>{% endif %}
+    {% if over_budget %} · <span style="color:var(--danger);">{{ over_budget|length }} over budget</span>{% endif %}
+  </p>
+  <div class="hero-actions">
+    <a href="/connections/new" class="btn btn-primary">+ Connect cloud</a>
+    <a href="/upload" class="btn btn-ghost">Upload invoice</a>
+  </div>
+</section>
+
+{# ── Budget alerts ─────────────────────────────────────────────────── #}
+{% if over_budget %}
+<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:12px 16px;margin-bottom:18px;display:flex;align-items:flex-start;gap:10px;">
+  <span style="color:var(--danger);font-size:16px;">⚠</span>
+  <div>
+    <div style="font-size:13px;font-weight:700;color:var(--danger);margin-bottom:4px;">Budget exceeded on {{ over_budget|length }} connection{{ 's' if over_budget|length != 1 }}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;">
+      {% for c in over_budget %}
+      <a href="/connections/{{ c.id }}" style="font-size:12px;color:var(--danger);background:#fee2e2;padding:3px 10px;border-radius:4px;text-decoration:none;">
+        {{ c.display_name }} · {{ format_money(c.monthly_spend_usd or 0) }} / {{ format_money(c.monthly_budget_usd) }}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{# ── KPI row ───────────────────────────────────────────────────────── #}
+<section class="kpi-row">
+  <div class="kpi kpi-accent">
+    <span class="kpi-label">Total cloud spend (MTD)</span>
+    <span class="kpi-value">{{ format_money(total_spend) }}</span>
+    <span class="kpi-foot">across all providers</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Active connections</span>
+    <span class="kpi-value">{{ active_conns }}<span class="muted small"> / {{ connections|length }}</span></span>
+    <span class="kpi-foot">{% if failed_conns %}<span style="color:var(--danger)">{{ failed_conns }} failed</span>{% else %}all healthy{% endif %}</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Savings potential</span>
+    <span class="kpi-value" style="color:var(--ok)">{{ format_money(savings_potential) }}</span>
+    <span class="kpi-foot">{{ top_recs|length }} open recommendation{{ 's' if top_recs|length != 1 }}</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Budget alerts</span>
+    <span class="kpi-value" style="color:{{ 'var(--danger)' if over_budget else 'var(--ok)' }}">
+      {{ over_budget|length if over_budget else '✓' }}
+    </span>
+    <span class="kpi-foot">{{ 'connections over budget' if over_budget else 'all within budget' }}</span>
+  </div>
+</section>
+
+{# ── Per-cloud breakdown ───────────────────────────────────────────── #}
+{% if connections %}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div><span class="exhibit-tag">Spend breakdown</span><h2 class="exhibit-title">Monthly spend by provider</h2></div>
+    <a href="/connections" class="btn btn-ghost" style="font-size:12px;">Manage connections →</a>
+  </div>
+  {% set _os_conns = connections|selectattr('cloud','eq','openstack')|list %}
+  {% set _vm_conns = connections|selectattr('cloud','eq','vmware')|list %}
+  {% set _col_count = 3 + (1 if _os_conns else 0) + (1 if _vm_conns else 0) %}
+  <div style="display:grid;grid-template-columns:repeat({{ _col_count }},1fr);gap:14px;margin-bottom:18px;">
+    <div style="padding:16px;border:1px solid var(--border);border-radius:8px;border-top:3px solid #f90;">
+      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);margin-bottom:6px;">AWS</div>
+      <div style="font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;">{{ format_money(aws_spend) }}</div>
+      <div style="font-size:12px;color:var(--text-3);margin-top:4px;">{{ connections|selectattr('cloud','eq','aws')|list|length }} connection{{ 's' if connections|selectattr('cloud','eq','aws')|list|length != 1 }}</div>
+    </div>
+    <div style="padding:16px;border:1px solid var(--border);border-radius:8px;border-top:3px solid #0078d4;">
+      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);margin-bottom:6px;">Azure</div>
+      <div style="font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;">{{ format_money(azure_spend) }}</div>
+      <div style="font-size:12px;color:var(--text-3);margin-top:4px;">{{ connections|selectattr('cloud','eq','azure')|list|length }} connection{{ 's' if connections|selectattr('cloud','eq','azure')|list|length != 1 }}</div>
+    </div>
+    <div style="padding:16px;border:1px solid var(--border);border-radius:8px;border-top:3px solid #34a853;">
+      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);margin-bottom:6px;">GCP</div>
+      <div style="font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;">{{ format_money(gcp_spend) }}</div>
+      <div style="font-size:12px;color:var(--text-3);margin-top:4px;">{{ connections|selectattr('cloud','eq','gcp')|list|length }} connection{{ 's' if connections|selectattr('cloud','eq','gcp')|list|length != 1 }}</div>
+    </div>
+    {% if _os_conns %}
+    <div style="padding:16px;border:1px solid var(--border);border-radius:8px;border-top:3px solid #b91c1c;">
+      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);margin-bottom:6px;">OpenStack</div>
+      <div style="font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;">{{ format_money(openstack_spend) }}</div>
+      <div style="font-size:12px;color:var(--text-3);margin-top:4px;">{{ _os_conns|length }} connection{{ 's' if _os_conns|length != 1 }}</div>
+    </div>
+    {% endif %}
+    {% if _vm_conns %}
+    <div style="padding:16px;border:1px solid var(--border);border-radius:8px;border-top:3px solid #1a56b0;">
+      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);margin-bottom:6px;">VMware</div>
+      <div style="font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;">{{ format_money(vmware_spend) }}</div>
+      <div style="font-size:12px;color:var(--text-3);margin-top:4px;">{{ _vm_conns|length }} connection{{ 's' if _vm_conns|length != 1 }}</div>
+    </div>
+    {% endif %}
+  </div>
+
+  {# Connection health list #}
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Connection</th>
+        <th>Cloud</th>
+        <th>Status</th>
+        <th class="num">MTD spend</th>
+        <th class="num">Budget</th>
+        <th>Last synced</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in connections %}
+      {% set over = (c.monthly_budget_usd or 0) > 0 and (c.monthly_spend_usd or 0) > c.monthly_budget_usd %}
+      <tr{% if over %} style="background:rgba(239,68,68,.04);"{% endif %}>
+        <td><a href="/connections/{{ c.id }}" class="row-link">{{ c.display_name }}</a></td>
+        <td><span class="cloud-pill cloud-{{ c.cloud }}">{{ c.cloud|upper }}</span></td>
+        <td>
+          {% if c.status == 'active' %}<span class="status-dot ok"></span>Active
+          {% elif c.status == 'failed' %}<span class="status-dot danger"></span>Failed
+          {% elif c.status == 'stale' %}<span class="status-dot warn"></span>Stale
+          {% else %}<span class="status-dot neutral"></span>{{ c.status }}{% endif %}
+          {% if c.last_error %}<span title="{{ c.last_error }}" style="cursor:help;color:var(--danger);margin-left:4px;">⚠</span>{% endif %}
+        </td>
+        <td class="num mono" style="{{ 'color:var(--danger);font-weight:700;' if over else '' }}">{{ format_money(c.monthly_spend_usd or 0) }}</td>
+        <td class="num mono">
+          {% if (c.monthly_budget_usd or 0) > 0 %}
+            {{ format_money(c.monthly_budget_usd) }}
+            {% if over %}<span style="color:var(--danger);font-size:11px;margin-left:3px;">▲ over</span>{% endif %}
+          {% else %}—{% endif %}
+        </td>
+        <td style="font-size:12px;color:var(--text-3);">{{ c.last_synced_at.strftime("%b %d %H:%M") if c.last_synced_at else "—" }}</td>
+        <td><a href="/connections/{{ c.id }}" style="font-size:12px;color:var(--accent);">View →</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% else %}
+{# ── Empty state ──────────────────────────────────────────────────── #}
+<section class="exhibit" style="text-align:center;padding:48px 24px;">
+  <div style="font-size:40px;margin-bottom:12px;">☁️</div>
+  <h2 style="margin-bottom:8px;">No cloud connections yet</h2>
+  <p style="color:var(--text-2);max-width:420px;margin:0 auto 20px;">Connect your AWS, Azure, or GCP account to start tracking spend, surfacing recommendations, and enforcing budgets.</p>
+  <div style="display:flex;gap:10px;justify-content:center;">
+    <a href="/connections/new?cloud=aws" class="btn btn-primary">Connect AWS</a>
+    <a href="/connections/new?cloud=azure" class="btn btn-ghost">Connect Azure</a>
+    <a href="/connections/new?cloud=gcp" class="btn btn-ghost">Connect GCP</a>
+  </div>
+</section>
+{% endif %}
+
+{# ── Top recommendations ───────────────────────────────────────────── #}
+{% if top_recs %}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div><span class="exhibit-tag">Savings</span><h2 class="exhibit-title">Top cost-saving recommendations</h2></div>
+    <a href="/recommendations" class="btn btn-ghost" style="font-size:12px;">View all →</a>
+  </div>
+  <table class="data-table">
+    <thead>
+      <tr><th>Recommendation</th><th>Type</th><th class="num">Monthly savings</th><th>Confidence</th><th>Effort</th></tr>
+    </thead>
+    <tbody>
+      {% for r in top_recs %}
+      <tr>
+        <td>{{ r.title }}</td>
+        <td><span class="pill pill-{{ r.kind }}">{{ r.kind }}</span></td>
+        <td class="num mono" style="color:var(--ok);font-weight:700;">{{ format_money(r.est_monthly_savings) }}</td>
+        <td><span class="pill pill-{{ r.confidence }}">{{ r.confidence }}</span></td>
+        <td><span class="pill pill-{{ r.effort }}">{{ r.effort }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{# ── Invoice portfolio (secondary) ───────────────────────────────── #}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div><span class="exhibit-tag">Invoice analyses</span><h2 class="exhibit-title">Uploaded bill analyses</h2></div>
+    <a href="/upload" class="btn btn-ghost" style="font-size:12px;">+ Upload invoice</a>
+  </div>
+  {% if invoices %}
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Invoice</th>
+        <th>Cloud</th>
+        <th>Period</th>
+        <th class="num">Total spend</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for inv in invoices %}
+      <tr>
+        <td><a href="/invoice/{{ inv.id }}" class="row-link">{{ inv.filename }}</a></td>
+        <td><span class="cloud-pill cloud-{{ inv.cloud or 'aws' }}">{{ (inv.cloud or 'aws')|upper }}</span></td>
+        <td style="font-size:12px;color:var(--text-3);">
+          {% if inv.period_start and inv.period_end %}{{ inv.period_start.strftime("%b %d") }} – {{ inv.period_end.strftime("%b %d, %Y") }}{% else %}—{% endif %}
+        </td>
+        <td class="num mono">{{ format_money(inv.total_cost or 0, inv.currency) }}</td>
+        <td>
+          <form method="post" action="/invoice/{{ inv.id }}/delete" class="inline-form" onsubmit="return confirm('Delete this analysis?');">
+            <button type="submit" class="link-danger" style="font-size:12px;">delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty"><p>No invoice analyses yet. <a href="/upload">Upload a billing export →</a></p></div>
+  {% endif %}
+</section>
+
+{% endblock %}

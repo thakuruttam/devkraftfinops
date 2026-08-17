@@ -1,0 +1,18 @@
+services:
+  app:
+    build: .
+    image: cloudray-finops:latest
+    ports:
+      - "127.0.0.1:8800:8800"
+    environment:
+      CLOUDRAY_SESSION_SECRET: ${CLOUDRAY_SESSION_SECRET:-cloudray-finops-demo-key-rotate-for-prod-please-92f81}
+      DATABASE_URL: sqlite:///./data/app.db
+      PORT: 8800
+      # Set to "true" when serving over HTTPS (adds Secure flag to session cookies)
+      SECURE_COOKIES: ${SECURE_COOKIES:-true}
+    restart: unless-stopped
+    volumes:
+      - cloudray-data:/app/data
+
+volumes:
+  cloudray-data:

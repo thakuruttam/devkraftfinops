@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Local self-signed certs (contain private keys — never commit)
+certs/
+
+# OS / editor
+.DS_Store
+**/.DS_Store
+
+# Runtime
+uploads/
+
+# SQLite database (runtime state — created on first boot, not source)
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm

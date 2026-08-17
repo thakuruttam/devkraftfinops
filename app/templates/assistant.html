@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Assistant · CloudFinOps{% endblock %}
+{% block content %}
+
+<div class="chatbot">
+  <header class="cb-head">
+    <div class="cb-avatar cb-avatar-bot">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l1.9 4.6L18.5 8l-3.5 3.1.9 4.9L12 13.8 8.1 16l.9-4.9L5.5 8l4.6-1.4L12 2z"/></svg>
+    </div>
+    <div class="cb-head-text">
+      <h1>FinOps Assistant</h1>
+      <span class="cb-status">
+        <span class="cb-dot"></span>
+        {% if ai_enabled %}Claude-powered · sees only your org's data{% else %}Online · grounded in your org's data{% endif %}
+      </span>
+    </div>
+  </header>
+
+  <div id="chat" class="cb-body">
+    <div class="cb-row cb-row-bot">
+      <div class="cb-avatar cb-avatar-bot cb-avatar-sm">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l1.9 4.6L18.5 8l-3.5 3.1.9 4.9L12 13.8 8.1 16l.9-4.9L5.5 8l4.6-1.4L12 2z"/></svg>
+      </div>
+      <div class="cb-bubble">Hi! I'm your FinOps assistant. I only ever see <strong>your organization's</strong> data. Ask me anything about your cloud costs — or tap a suggestion below.</div>
+    </div>
+  </div>
+
+  <div id="suggest" class="cb-suggest">
+    {% for s in suggestions %}
+    <button type="button" class="cb-chip" data-q="{{ s }}" onclick="cloudfinopsAsk(this.getAttribute('data-q'))">{{ s }}</button>
+    {% endfor %}
+  </div>
+
+  <form id="cb-form" class="cb-input">
+    <input type="text" id="cb-q" name="question" placeholder="Ask about spend, savings, anomalies…" autocomplete="off" required />
+    <button type="submit" class="cb-send" aria-label="Send">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+    </button>
+  </form>
+</div>
+
+<script>
+(function () {
+  var chat = document.getElementById('chat');
+  var form = document.getElementById('cb-form');
+  var input = document.getElementById('cb-q');
+  var suggest = document.getElementById('suggest');
+  var ME = {{ (me.initials if me and me.initials else 'YOU')|tojson }};
+
+  function esc(t){ var d=document.createElement('div'); d.textContent=t==null?'':String(t); return d.innerHTML; }
+  function md(t){ return esc(t).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\n/g,'<br>'); }
+
+  function botAvatar(){
+    return '<div class="cb-avatar cb-avatar-bot cb-avatar-sm"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l1.9 4.6L18.5 8l-3.5 3.1.9 4.9L12 13.8 8.1 16l.9-4.9L5.5 8l4.6-1.4L12 2z"/></svg></div>';
+  }
+  function userAvatar(){ return '<div class="cb-avatar cb-avatar-user cb-avatar-sm">'+esc(ME)+'</div>'; }
+
+  function addUser(text){
+    var row = document.createElement('div');
+    row.className = 'cb-row cb-row-user';
+    row.innerHTML = '<div class="cb-bubble cb-bubble-user">'+esc(text)+'</div>'+userAvatar();
+    chat.appendChild(row); chat.scrollTop = chat.scrollHeight;
+  }
+  function addBot(){
+    var row = document.createElement('div');
+    row.className = 'cb-row cb-row-bot';
+    row.innerHTML = botAvatar()+'<div class="cb-bubble"><span class="cb-typing"><i></i><i></i><i></i></span></div>';
+    chat.appendChild(row); chat.scrollTop = chat.scrollHeight;
+    return row.querySelector('.cb-bubble');
+  }
+
+  window.cloudfinopsAsk = function (q) {
+    q = (q || '').trim();
+    if (!q) return;
+    if (suggest) suggest.style.display = 'none';
+    addUser(q);
+    var bubble = addBot();
+    fetch('/assistant/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'question=' + encodeURIComponent(q)
+    })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (d) {
+        bubble.innerHTML = md(d.answer);
+        chat.scrollTop = chat.scrollHeight;
+      })
+      .catch(function (err) {
+        bubble.innerHTML = '<span class="cb-err">Couldn\'t reach the assistant (' + esc(err.message) + '). Is your session still active?</span>';
+      });
+  };
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var q = input.value;
+    input.value = '';
+    window.cloudfinopsAsk(q);
+  });
+})();
+</script>
+
+{% endblock %}

@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Settings · CloudFinOps{% endblock %}
+{% block content %}
+
+<section class="hero hero-narrow">
+  <div class="hero-meta">Settings</div>
+  <h1 class="hero-title">Account settings</h1>
+  <p class="hero-lede">Manage your profile, password, and preferences.</p>
+</section>
+
+{% if msg %}
+<div style="background:#dcfce7;color:#166534;padding:10px 16px;border-radius:8px;margin-bottom:14px;font-size:13px;">✓ {{ msg }}</div>
+{% endif %}
+{% if error %}
+<div style="background:#fee2e2;color:#991b1b;padding:10px 16px;border-radius:8px;margin-bottom:14px;font-size:13px;">✗ {{ error }}</div>
+{% endif %}
+
+{# ---- Profile ---- #}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div><span class="exhibit-tag">Profile</span><h2 class="exhibit-title">Personal information</h2></div>
+  </div>
+  <form method="post" action="/settings" style="display:grid;gap:14px;max-width:520px;">
+    <input type="hidden" name="action" value="profile" />
+    <div style="display:flex;align-items:center;gap:16px;padding:14px;background:var(--surface-2);border-radius:8px;">
+      <span class="avatar" style="width:52px;height:52px;font-size:20px;flex-shrink:0;">{{ user.initials }}</span>
+      <div>
+        <div style="font-size:13px;font-weight:600;">{{ user.name }}</div>
+        <div style="font-size:12px;color:var(--text-3);">{{ user.email }} · {{ user.role|capitalize }}</div>
+      </div>
+    </div>
+    <div class="calc-grid" style="grid-template-columns:1fr 1fr;">
+      <label class="calc-field calc-field-wide">
+        <span>Full name <span class="req">*</span></span>
+        <input type="text" name="name" value="{{ user.name }}" required placeholder="Your name" />
+      </label>
+      <label class="calc-field">
+        <span>Initials (shown in avatar)</span>
+        <input type="text" name="initials" value="{{ user.initials or '' }}" maxlength="3" placeholder="SD" style="text-transform:uppercase;" />
+      </label>
+      <label class="calc-field calc-field-wide">
+        <span>Job title</span>
+        <input type="text" name="title" value="{{ user.title_hint or '' }}" placeholder="e.g. Cloud Engineer, FinOps Lead" />
+      </label>
+      <label class="calc-field calc-field-wide">
+        <span>Email address</span>
+        <input type="email" value="{{ user.email }}" disabled style="opacity:.6;cursor:not-allowed;" title="Email cannot be changed here" />
+      </label>
+    </div>
+    <div><button type="submit" class="btn btn-primary">Save profile</button></div>
+  </form>
+</section>
+
+{# ---- Password ---- #}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div><span class="exhibit-tag">Security</span><h2 class="exhibit-title">Change password</h2></div>
+  </div>
+  <form method="post" action="/settings" style="display:grid;gap:12px;max-width:400px;">
+    <input type="hidden" name="action" value="password" />
+    <label class="calc-field">
+      <span>Current password <span class="req">*</span></span>
+      <input type="password" name="current_password" required autocomplete="current-password" />
+    </label>
+    <label class="calc-field">
+      <span>New password <span class="req">*</span></span>
+      <input type="password" name="new_password" required minlength="8" autocomplete="new-password" />
+    </label>
+    <label class="calc-field">
+      <span>Confirm new password <span class="req">*</span></span>
+      <input type="password" name="confirm_password" required autocomplete="new-password" />
+    </label>
+    <div><button type="submit" class="btn btn-primary">Change password</button></div>
+  </form>
+</section>
+
+{# ---- Preferences ---- #}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div><span class="exhibit-tag">Preferences</span><h2 class="exhibit-title">Display &amp; notifications</h2></div>
+  </div>
+  <div style="display:grid;gap:10px;max-width:480px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--border);">
+      <div>
+        <div style="font-size:13px;font-weight:600;">Email digest</div>
+        <div style="font-size:12px;color:var(--text-3);">Weekly spend summary every Monday morning</div>
+      </div>
+      <span style="font-size:12px;color:var(--text-3);background:var(--surface-2);padding:2px 8px;border-radius:10px;">Coming soon</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--border);">
+      <div>
+        <div style="font-size:13px;font-weight:600;">Budget alerts</div>
+        <div style="font-size:12px;color:var(--text-3);">Notify when a connection reaches 80% of budget</div>
+      </div>
+      <span style="font-size:12px;color:var(--text-3);background:var(--surface-2);padding:2px 8px;border-radius:10px;">Coming soon</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;">
+      <div>
+        <div style="font-size:13px;font-weight:600;">Slack integration</div>
+        <div style="font-size:12px;color:var(--text-3);">Push anomaly and budget alerts to a Slack channel</div>
+      </div>
+      <span style="font-size:12px;color:var(--text-3);background:var(--surface-2);padding:2px 8px;border-radius:10px;">Coming soon</span>
+    </div>
+  </div>
+</section>
+
+{% endblock %}

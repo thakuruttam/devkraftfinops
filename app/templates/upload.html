@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="hero hero-narrow">
+  <div class="hero-meta">NEW ANALYSIS</div>
+  <h1 class="hero-title">Upload a cloud billing export</h1>
+  <p class="hero-lede">
+    Supported: <strong>AWS</strong> Cost &amp; Usage Report CSV / PDF invoice,
+    <strong>Azure</strong> Cost Management export CSV,
+    <strong>GCP</strong> Cloud Billing report CSV.
+    Cloud is auto-detected from the column shape; override below if needed.
+    No data leaves this machine — all parsing and storage is local SQLite.
+  </p>
+</section>
+
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
+
+<section class="exhibit">
+  <div class="upload-grid">
+    <form method="post" action="/upload" enctype="multipart/form-data" class="upload-card">
+      <span class="exhibit-tag">OPTION A</span>
+      <h3>Upload a file</h3>
+      <p class="muted">CSV or PDF. Max 50 MB.</p>
+      <label class="file-drop" id="filedrop">
+        <input type="file" name="file" id="fileinput" accept=".csv,.tsv,.txt,.pdf" />
+        <span class="file-drop-label">
+          <strong>Choose a file</strong> or drop it here
+          <span class="muted" id="filename">No file selected</span>
+        </span>
+      </label>
+      <label class="muted small">Cloud (override auto-detection)</label>
+      <select name="cloud" class="cloud-select">
+        <option value="auto">Auto-detect</option>
+        <option value="aws">AWS</option>
+        <option value="azure">Azure</option>
+        <option value="gcp">Google Cloud</option>
+      </select>
+      <button type="submit" class="btn btn-primary">Analyse →</button>
+    </form>
+
+    <form method="post" action="/upload" class="upload-card">
+      <span class="exhibit-tag">OPTION B</span>
+      <h3>Paste a service-level summary</h3>
+      <p class="muted">One service per line, e.g. <code>Amazon EC2  1234.56</code>.</p>
+      <textarea name="pasted" rows="9" placeholder="Amazon EC2     12,340.55&#10;Amazon RDS     4,210.10&#10;Amazon S3      1,820.00&#10;AWS Data Transfer  890.30&#10;Amazon CloudWatch  640.20"></textarea>
+      <select name="cloud" class="cloud-select">
+        <option value="aws">AWS</option>
+        <option value="azure">Azure</option>
+        <option value="gcp">Google Cloud</option>
+      </select>
+      <button type="submit" class="btn btn-secondary">Analyse summary →</button>
+    </form>
+  </div>
+</section>
+
+
+<script>
+  const input = document.getElementById('fileinput');
+  const label = document.getElementById('filename');
+  const drop = document.getElementById('filedrop');
+  input.addEventListener('change', () => {
+    label.textContent = input.files[0] ? input.files[0].name : 'No file selected';
+  });
+  ['dragover','dragleave','drop'].forEach(ev =>
+    drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.toggle('dragover', ev === 'dragover'); })
+  );
+  drop.addEventListener('drop', e => {
+    if (e.dataTransfer.files.length) {
+      input.files = e.dataTransfer.files;
+      label.textContent = e.dataTransfer.files[0].name;
+    }
+  });
+</script>
+
+{% endblock %}

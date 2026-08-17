@@ -1,0 +1,689 @@
+{% extends "base.html" %}
+{% block title %}{{ conn.display_name }} · Resources · CloudFinOps{% endblock %}
+{% block content %}
+
+<section class="hero hero-narrow">
+  <div class="hero-meta">
+    <a href="/connections" style="color:var(--text-3);text-decoration:none;">Cloud connections</a>
+    · <a href="/connections/{{ conn.id }}" style="color:var(--text-3);text-decoration:none;">{{ conn.display_name }}</a>
+    · Resources
+  </div>
+  <h1 class="hero-title">
+    <span class="cloud-pill cloud-{{ conn.cloud }}" style="font-size:14px;vertical-align:middle;margin-right:8px;">{{ conn.cloud|upper }}</span>
+    Resource inventory
+  </h1>
+  <p class="hero-lede">
+    Live resource list from {{ conn.display_name }}.
+    {% if inventory %}{{ inventory.total_running }} resources running.{% endif %}
+  </p>
+  <div class="hero-actions">
+    <a href="/connections/{{ conn.id }}" class="btn btn-ghost">← Billing</a>
+    <a href="/connections/{{ conn.id }}/resources" class="btn btn-ghost">↻ Refresh</a>
+  </div>
+</section>
+
+{% if inventory_error %}
+<section class="exhibit">
+  <div class="conn-alert"><strong>Could not fetch inventory ·</strong> {{ inventory_error }}
+  {% if conn.cloud == 'gcp' %}<br><small>GCP requires <code>roles/compute.viewer</code> and <code>roles/cloudsql.viewer</code> granted to the service account.</small>{% endif %}
+  {% if conn.cloud == 'aws' %}<br><small>AWS requires <code>ec2:DescribeInstances</code> and <code>rds:DescribeDBInstances</code> permissions.</small>{% endif %}
+  {% if conn.cloud == 'vmware' %}<br><small>VMware requires a vCenter account with Read-Only role at the root — grants <code>System.Read</code> and <code>VirtualMachine.Inventory.View</code>. Ensure the vCenter URL is reachable from the server.</small>{% endif %}
+  {% if conn.cloud == 'openstack' %}<br><small>OpenStack requires a Keystone-authenticated user with <code>compute:get_all</code> (Nova), <code>volume:get_all</code> (Cinder), and <code>network:get_floatingips</code> (Neutron) permissions. Ensure the Keystone auth URL is reachable.</small>{% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% if inventory %}
+
+{# ===== AWS ===== #}
+{% if inventory.ec2 is defined %}
+
+{% if inventory.ec2 %}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div>
+      <span class="exhibit-tag">Compute</span>
+      <h2 class="exhibit-title">EC2 Instances <span class="muted small">({{ inventory.ec2|length }})</span></h2>
+    </div>
+    <span style="font-size:13px;color:var(--text-3);">
+      Running: {{ inventory.ec2|selectattr('state','eq','running')|list|length }} ·
+      Stopped: {{ inventory.ec2|selectattr('state','eq','stopped')|list|length }}
+    </span>
+  </div>
+  <table class="data-table" style="width:100%;">
+    <thead><tr>
+      <th>Name / ID</th><th>Type</th><th>Region</th>
+      <th style="text-align:center;">State</th>
+      <th style="text-align:right;">Est. $/mo</th>
+      <th style="text-align:right;">Schedule savings*</th>
+    </tr></thead>
+    <tbody>
+    {% for inst in inventory.ec2 %}
+    <tr>
+      <td>
+        <div style="font-weight:600;font-size:13px;">{{ inst.name }}</div>
+        <div class="mono" style="font-size:11px;color:var(--text-3);">{{ inst.id }}</div>
+      </td>
+      <td class="mono" style="font-size:13px;">{{ inst.type }}</td>
+      <td class="mono" style="font-size:12px;">{{ inst.region }}</td>
+      <td style="text-align:center;">
+        {% if inst.state == 'running' %}
+          <span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">● running</span>
+        {% elif inst.state == 'stopped' %}
+          <span style="background:#fee2e2;color:#991b1b;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">■ stopped</span>
+        {% else %}
+          <span style="background:#fef9c3;color:#854d0e;padding:2px 8px;border-radius:10px;font-size:11px;">{{ inst.state }}</span>
+        {% endif %}
+      </td>
+      <td style="text-align:right;font-weight:600;">{{ format_money(inst.monthly_usd) }}</td>
+      <td style="text-align:right;color:var(--ok);">
+        {% if inst.state == 'running' %}
+          ~{{ format_money(schedule_savings(inst.hourly_usd, 9, 18, 'weekdays')) }}/mo
+          <div style="font-size:10px;color:var(--text-3);">if weekdays 9–18</div>
+        {% else %}—{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p style="font-size:11px;color:var(--text-3);margin:8px 0 0;">* Savings estimate assumes stopping outside business hours (weekdays 09:00–18:00 UTC, 22 days/month).</p>
+</section>
+{% endif %}
+
+{% if inventory.rds %}
+<section class="exhibit">
+  <div class="exhibit-head"><div>
+    <span class="exhibit-tag">Database</span>
+    <h2 class="exhibit-title">RDS Instances <span class="muted small">({{ inventory.rds|length }})</span></h2>
+  </div></div>
+  <table class="data-table" style="width:100%;">
+    <thead><tr><th>Identifier</th><th>Engine</th><th>Class</th><th>Region</th><th style="text-align:center;">State</th><th style="text-align:right;">Est. $/mo</th></tr></thead>
+    <tbody>
+    {% for db in inventory.rds %}
+    <tr>
+      <td style="font-weight:600;font-size:13px;">{{ db.name }}</td>
+      <td class="mono" style="font-size:12px;">{{ db.engine }}</td>
+      <td class="mono" style="font-size:12px;">{{ db.type }}</td>
+      <td class="mono" style="font-size:12px;">{{ db.region }}</td>
+      <td style="text-align:center;">
+        {% if db.state == 'available' %}
+          <span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">● available</span>
+        {% else %}
+          <span style="background:#fef9c3;color:#854d0e;padding:2px 8px;border-radius:10px;font-size:11px;">{{ db.state }}</span>
+        {% endif %}
+      </td>
+      <td style="text-align:right;font-weight:600;">{{ format_money(db.monthly_usd) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% endif %}{# end AWS #}
+
+{# ===== AZURE ===== #}
+{% if inventory.vms is defined %}
+
+{% if inventory.vms %}
+<section class="exhibit">
+  <div class="exhibit-head"><div>
+    <span class="exhibit-tag">Compute</span>
+    <h2 class="exhibit-title">Virtual Machines <span class="muted small">({{ inventory.vms|length }})</span></h2>
+  </div></div>
+  <table class="data-table" style="width:100%;">
+    <thead><tr><th>Name</th><th>Size</th><th>Region</th><th style="text-align:center;">State</th><th style="text-align:right;">Est. $/mo</th><th style="text-align:right;">Schedule savings*</th></tr></thead>
+    <tbody>
+    {% for vm in inventory.vms %}
+    <tr>
+      <td style="font-weight:600;font-size:13px;">{{ vm.name }}</td>
+      <td class="mono" style="font-size:12px;">{{ vm.type }}</td>
+      <td class="mono" style="font-size:12px;">{{ vm.region }}</td>
+      <td style="text-align:center;">
+        {% if 'running' in vm.state|lower %}
+          <span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">● running</span>
+        {% elif 'stopped' in vm.state|lower or 'deallocated' in vm.state|lower %}
+          <span style="background:#fee2e2;color:#991b1b;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">■ stopped</span>
+        {% else %}
+          <span style="background:#fef9c3;color:#854d0e;padding:2px 8px;border-radius:10px;font-size:11px;">{{ vm.state }}</span>
+        {% endif %}
+      </td>
+      <td style="text-align:right;font-weight:600;">{{ format_money(vm.monthly_usd) }}</td>
+      <td style="text-align:right;color:var(--ok);">
+        ~{{ format_money(schedule_savings(vm.hourly_usd, 9, 18, 'weekdays')) }}/mo
+        <div style="font-size:10px;color:var(--text-3);">if weekdays 9–18</div>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if inventory.sql %}
+<section class="exhibit">
+  <div class="exhibit-head"><div><span class="exhibit-tag">Database</span><h2 class="exhibit-title">SQL Databases <span class="muted small">({{ inventory.sql|length }})</span></h2></div></div>
+  <table class="data-table" style="width:100%;">
+    <thead><tr><th>Name</th><th>SKU</th><th>Region</th><th style="text-align:center;">State</th><th style="text-align:right;">Est. $/mo</th></tr></thead>
+    <tbody>
+    {% for db in inventory.sql %}
+    <tr>
+      <td style="font-weight:600;font-size:13px;">{{ db.name }}</td>
+      <td class="mono" style="font-size:12px;">{{ db.type }}</td>
+      <td class="mono" style="font-size:12px;">{{ db.region }}</td>
+      <td style="text-align:center;"><span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:10px;font-size:11px;">{{ db.state }}</span></td>
+      <td style="text-align:right;font-weight:600;">{{ format_money(db.monthly_usd) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if inventory.appservices %}
+<section class="exhibit">
+  <div class="exhibit-head"><div><span class="exhibit-tag">Web</span><h2 class="exhibit-title">App Services <span class="muted small">({{ inventory.appservices|length }})</span></h2></div></div>
+  <table class="data-table" style="width:100%;">
+    <thead><tr><th>Name</th><th>Region</th><th style="text-align:center;">State</th><th style="text-align:right;">Est. $/mo</th></tr></thead>
+    <tbody>
+    {% for app in inventory.appservices %}
+    <tr>
+      <td style="font-weight:600;">{{ app.name }}</td>
+      <td class="mono" style="font-size:12px;">{{ app.region }}</td>
+      <td style="text-align:center;"><span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:10px;font-size:11px;">{{ app.state }}</span></td>
+      <td style="text-align:right;font-weight:600;">{{ format_money(app.monthly_usd) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% endif %}{# end Azure #}
+
+{# ===== GCP ===== #}
+{% if inventory.compute is defined %}
+
+{% if inventory.compute %}
+<section class="exhibit">
+  <div class="exhibit-head"><div>
+    <span class="exhibit-tag">Compute</span>
+    <h2 class="exhibit-title">Compute Engine VMs <span class="muted small">({{ inventory.compute|length }})</span></h2>
+  </div></div>
+  <table class="data-table" style="width:100%;">
+    <thead><tr><th>Name</th><th>Machine Type</th><th>Zone</th><th style="text-align:center;">Status</th><th style="text-align:right;">Est. $/mo</th><th style="text-align:right;">Schedule savings*</th></tr></thead>
+    <tbody>
+    {% for inst in inventory.compute %}
+    <tr>
+      <td>
+        <div style="font-weight:600;font-size:13px;">{{ inst.name }}</div>
+        <div class="mono" style="font-size:11px;color:var(--text-3);">{{ inst.id }}</div>
+      </td>
+      <td class="mono" style="font-size:12px;">{{ inst.type }}</td>
+      <td class="mono" style="font-size:12px;">{{ inst.region }}</td>
+      <td style="text-align:center;">
+        {% if inst.state == 'running' %}
+          <span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">● running</span>
+        {% elif inst.state == 'terminated' or inst.state == 'stopped' %}
+          <span style="background:#fee2e2;color:#991b1b;padding:2px 8px;border-radius:10px;font-size:11px;">■ {{ inst.state }}</span>
+        {% else %}
+          <span style="background:#fef9c3;color:#854d0e;padding:2px 8px;border-radius:10px;font-size:11px;">{{ inst.state }}</span>
+        {% endif %}
+      </td>
+      <td style="text-align:right;font-weight:600;">{{ format_money(inst.monthly_usd) }}</td>
+      <td style="text-align:right;color:var(--ok);">
+        {% if inst.state == 'running' %}
+          ~{{ format_money(schedule_savings(inst.hourly_usd, 9, 18, 'weekdays')) }}/mo
+          <div style="font-size:10px;color:var(--text-3);">if weekdays 9–18</div>
+        {% else %}—{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if inventory.sql %}
+<section class="exhibit">
+  <div class="exhibit-head"><div><span class="exhibit-tag">Database</span><h2 class="exhibit-title">Cloud SQL Instances <span class="muted small">({{ inventory.sql|length }})</span></h2></div></div>
+  <table class="data-table" style="width:100%;">
+    <thead><tr><th>Name</th><th>Tier</th><th>Region</th><th style="text-align:center;">State</th><th style="text-align:right;">Est. $/mo</th></tr></thead>
+    <tbody>
+    {% for db in inventory.sql %}
+    <tr>
+      <td style="font-weight:600;">{{ db.name }}</td>
+      <td class="mono" style="font-size:12px;">{{ db.type }}</td>
+      <td class="mono" style="font-size:12px;">{{ db.region }}</td>
+      <td style="text-align:center;"><span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:10px;font-size:11px;">{{ db.state }}</span></td>
+      <td style="text-align:right;font-weight:600;">{{ format_money(db.monthly_usd) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% endif %}{# end GCP #}
+
+{# ===== VMWARE ===== #}
+{% if inventory.vsphere_vms is defined %}
+
+{% if inventory.vsphere_vms %}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div>
+      <span class="exhibit-tag">Compute</span>
+      <h2 class="exhibit-title">Virtual Machines <span class="muted small">({{ inventory.vsphere_vms|length }})</span></h2>
+    </div>
+    <span style="font-size:13px;color:var(--text-3);">
+      Running: {{ inventory.vsphere_vms|selectattr('state','eq','running')|list|length }} ·
+      Stopped: {{ inventory.vsphere_vms|selectattr('state','eq','stopped')|list|length }} ·
+      Suspended: {{ inventory.vsphere_vms|selectattr('state','eq','suspended')|list|length }}
+    </span>
+  </div>
+  <table class="data-table" style="width:100%;">
+    <thead><tr>
+      <th>Name / ID</th><th>Size</th><th style="text-align:center;">State</th>
+      <th style="text-align:right;">Est. $/mo</th>
+      <th style="text-align:right;">Schedule savings*</th>
+    </tr></thead>
+    <tbody>
+    {% for vm in inventory.vsphere_vms %}
+    <tr>
+      <td>
+        <div style="font-weight:600;font-size:13px;">{{ vm.name }}</div>
+        <div class="mono" style="font-size:11px;color:var(--text-3);">{{ vm.id }}</div>
+      </td>
+      <td class="mono" style="font-size:12px;">{{ vm.type }}</td>
+      <td style="text-align:center;">
+        {% if vm.state == 'running' %}
+          <span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">● running</span>
+        {% elif vm.state == 'stopped' %}
+          <span style="background:#fee2e2;color:#991b1b;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">■ stopped</span>
+        {% elif vm.state == 'suspended' %}
+          <span style="background:#fef9c3;color:#854d0e;padding:2px 8px;border-radius:10px;font-size:11px;">⏸ suspended</span>
+        {% else %}
+          <span style="background:#f3f4f6;color:#6b7280;padding:2px 8px;border-radius:10px;font-size:11px;">{{ vm.state }}</span>
+        {% endif %}
+      </td>
+      <td style="text-align:right;font-weight:600;">{{ format_money(vm.monthly_usd) }}</td>
+      <td style="text-align:right;color:var(--ok);">
+        {% if vm.state == 'running' %}
+          ~{{ format_money(schedule_savings(vm.hourly_usd, 9, 18, 'weekdays')) }}/mo
+          <div style="font-size:10px;color:var(--text-3);">if weekdays 9–18</div>
+        {% else %}—{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p style="font-size:11px;color:var(--text-3);margin:8px 0 0;">* Cost estimate: $0.01/vCPU/hr + $0.005/GB RAM/hr (on-prem equivalent). Schedule savings assume stopping outside business hours (weekdays 09:00–18:00 UTC, 22 days/month).</p>
+</section>
+{% endif %}
+
+{% if inventory.hosts %}
+<section class="exhibit">
+  <div class="exhibit-head"><div>
+    <span class="exhibit-tag">Infrastructure</span>
+    <h2 class="exhibit-title">ESXi Hosts <span class="muted small">({{ inventory.hosts|length }})</span></h2>
+  </div></div>
+  <table class="data-table" style="width:100%;">
+    <thead><tr><th>Name / ID</th><th style="text-align:center;">Connection</th><th style="text-align:center;">Power</th></tr></thead>
+    <tbody>
+    {% for h in inventory.hosts %}
+    <tr>
+      <td>
+        <div style="font-weight:600;font-size:13px;">{{ h.name }}</div>
+        <div class="mono" style="font-size:11px;color:var(--text-3);">{{ h.id }}</div>
+      </td>
+      <td style="text-align:center;">
+        {% if h.connection_state == 'CONNECTED' %}
+          <span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">● connected</span>
+        {% elif h.connection_state == 'DISCONNECTED' %}
+          <span style="background:#fee2e2;color:#991b1b;padding:2px 8px;border-radius:10px;font-size:11px;">disconnected</span>
+        {% else %}
+          <span style="background:#fef9c3;color:#854d0e;padding:2px 8px;border-radius:10px;font-size:11px;">{{ h.connection_state }}</span>
+        {% endif %}
+      </td>
+      <td style="text-align:center;">
+        <span style="font-size:12px;color:var(--text-2);">{{ h.power_state }}</span>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if inventory.datastores %}
+<section class="exhibit">
+  <div class="exhibit-head"><div>
+    <span class="exhibit-tag">Storage</span>
+    <h2 class="exhibit-title">Datastores <span class="muted small">({{ inventory.datastores|length }})</span></h2>
+  </div></div>
+  <table class="data-table" style="width:100%;">
+    <thead><tr><th>Name</th><th>Type</th><th style="text-align:right;">Total</th><th style="text-align:right;">Free</th><th style="text-align:right;">Used %</th></tr></thead>
+    <tbody>
+    {% for ds in inventory.datastores %}
+    <tr>
+      <td>
+        <div style="font-weight:600;font-size:13px;">{{ ds.name }}</div>
+        <div class="mono" style="font-size:11px;color:var(--text-3);">{{ ds.id }}</div>
+      </td>
+      <td class="mono" style="font-size:12px;">{{ ds.type }}</td>
+      <td style="text-align:right;font-size:13px;">{{ ds.total_gb }} GB</td>
+      <td style="text-align:right;font-size:13px;">{{ ds.free_gb }} GB</td>
+      <td style="text-align:right;">
+        {% if ds.used_pct >= 90 %}
+          <span style="color:#dc2626;font-weight:700;">{{ ds.used_pct }}%</span>
+        {% elif ds.used_pct >= 75 %}
+          <span style="color:#d97706;font-weight:600;">{{ ds.used_pct }}%</span>
+        {% else %}
+          <span style="color:var(--text-2);">{{ ds.used_pct }}%</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% endif %}{# end VMware #}
+
+{# ===== OPENSTACK ===== #}
+{% if inventory.os_servers is defined %}
+
+{% if inventory.os_servers %}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div>
+      <span class="exhibit-tag">Compute</span>
+      <h2 class="exhibit-title">Instances <span class="muted small">({{ inventory.os_servers|length }})</span></h2>
+    </div>
+    <span style="font-size:13px;color:var(--text-3);">
+      Running: {{ inventory.os_servers|selectattr('state','eq','running')|list|length }} ·
+      Stopped: {{ inventory.os_servers|selectattr('state','eq','stopped')|list|length }} ·
+      Suspended: {{ inventory.os_servers|selectattr('state','eq','suspended')|list|length }}
+    </span>
+  </div>
+  <table class="data-table" style="width:100%;">
+    <thead><tr>
+      <th>Name / ID</th><th>Flavor</th><th>AZ</th>
+      <th style="text-align:center;">State</th>
+      <th style="text-align:right;">Est. $/mo</th>
+      <th style="text-align:right;">Schedule savings*</th>
+    </tr></thead>
+    <tbody>
+    {% for s in inventory.os_servers %}
+    <tr>
+      <td>
+        <div style="font-weight:600;font-size:13px;">{{ s.name }}</div>
+        <div class="mono" style="font-size:11px;color:var(--text-3);">{{ s.id }}</div>
+      </td>
+      <td class="mono" style="font-size:12px;">{{ s.type }}</td>
+      <td class="mono" style="font-size:12px;">{{ s.region or '—' }}</td>
+      <td style="text-align:center;">
+        {% if s.state == 'running' %}
+          <span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">● running</span>
+        {% elif s.state == 'stopped' %}
+          <span style="background:#fee2e2;color:#991b1b;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">■ stopped</span>
+        {% elif s.state == 'suspended' %}
+          <span style="background:#fef9c3;color:#854d0e;padding:2px 8px;border-radius:10px;font-size:11px;">⏸ suspended</span>
+        {% else %}
+          <span style="background:#f3f4f6;color:#6b7280;padding:2px 8px;border-radius:10px;font-size:11px;">{{ s.state }}</span>
+        {% endif %}
+      </td>
+      <td style="text-align:right;font-weight:600;">{{ format_money(s.monthly_usd) }}</td>
+      <td style="text-align:right;color:var(--ok);">
+        {% if s.state == 'running' %}
+          ~{{ format_money(schedule_savings(s.hourly_usd, 9, 18, 'weekdays')) }}/mo
+          <div style="font-size:10px;color:var(--text-3);">if weekdays 9–18</div>
+        {% else %}—{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p style="font-size:11px;color:var(--text-3);margin:8px 0 0;">* Cost estimate: $0.01/vCPU/hr + $0.005/GB RAM/hr. Schedule savings assume stopping outside business hours (weekdays 09:00–18:00 UTC, 22 days/month).</p>
+</section>
+{% endif %}
+
+{% if inventory.os_volumes %}
+<section class="exhibit">
+  <div class="exhibit-head"><div>
+    <span class="exhibit-tag">Block Storage</span>
+    <h2 class="exhibit-title">Cinder Volumes <span class="muted small">({{ inventory.os_volumes|length }})</span></h2>
+  </div></div>
+  <table class="data-table" style="width:100%;">
+    <thead><tr>
+      <th>Name / ID</th><th>Type</th>
+      <th style="text-align:right;">Size</th>
+      <th style="text-align:center;">Status</th>
+      <th style="text-align:center;">Attached</th>
+    </tr></thead>
+    <tbody>
+    {% for v in inventory.os_volumes %}
+    <tr>
+      <td>
+        <div style="font-weight:600;font-size:13px;">{{ v.name }}</div>
+        <div class="mono" style="font-size:11px;color:var(--text-3);">{{ v.id }}</div>
+      </td>
+      <td class="mono" style="font-size:12px;">{{ v.volume_type }}</td>
+      <td style="text-align:right;font-size:13px;">{{ v.size_gb }} GB</td>
+      <td style="text-align:center;">
+        {% if v.status == 'available' %}
+          <span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:10px;font-size:11px;">available</span>
+        {% elif v.status == 'in-use' %}
+          <span style="background:#dbeafe;color:#1e40af;padding:2px 8px;border-radius:10px;font-size:11px;">in-use</span>
+        {% else %}
+          <span style="background:#fef9c3;color:#854d0e;padding:2px 8px;border-radius:10px;font-size:11px;">{{ v.status }}</span>
+        {% endif %}
+      </td>
+      <td style="text-align:center;font-size:12px;">
+        {% if v.attached %}
+          <span style="color:#166534;">yes</span>
+        {% else %}
+          <span style="color:#991b1b;">no</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if inventory.os_floating_ips %}
+<section class="exhibit">
+  <div class="exhibit-head"><div>
+    <span class="exhibit-tag">Networking</span>
+    <h2 class="exhibit-title">Floating IPs <span class="muted small">({{ inventory.os_floating_ips|length }})</span></h2>
+  </div></div>
+  <table class="data-table" style="width:100%;">
+    <thead><tr>
+      <th>Floating IP</th><th style="text-align:center;">Status</th><th style="text-align:center;">Associated</th>
+    </tr></thead>
+    <tbody>
+    {% for fip in inventory.os_floating_ips %}
+    <tr>
+      <td>
+        <div class="mono" style="font-weight:600;">{{ fip.ip }}</div>
+        <div class="mono" style="font-size:11px;color:var(--text-3);">{{ fip.id }}</div>
+      </td>
+      <td style="text-align:center;">
+        {% if fip.status == 'active' %}
+          <span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:10px;font-size:11px;">● active</span>
+        {% else %}
+          <span style="background:#f3f4f6;color:#6b7280;padding:2px 8px;border-radius:10px;font-size:11px;">{{ fip.status }}</span>
+        {% endif %}
+      </td>
+      <td style="text-align:center;font-size:12px;">
+        {% if fip.associated %}
+          <span style="color:#166534;">yes</span>
+        {% else %}
+          <span style="color:#991b1b;">no — idle IP</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% set idle_ips = inventory.os_floating_ips|selectattr('associated','eq',false)|list %}
+  {% if idle_ips %}
+  <div style="margin-top:8px;padding:10px 12px;background:#fef9c3;border-radius:6px;font-size:12px;color:#854d0e;">
+    <strong>{{ idle_ips|length }} unassociated floating IP(s)</strong> — these are still being billed even though they are not attached to any instance. Consider releasing them to reduce costs.
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% endif %}{# end OpenStack #}
+
+{# ===== POWER SCHEDULER ===== #}
+<section class="exhibit">
+  <div class="exhibit-head">
+    <div>
+      <span class="exhibit-tag">Auto scheduler</span>
+      <h2 class="exhibit-title">Power schedules</h2>
+      <p class="exhibit-sub">Stop non-prod resources outside business hours. Typical saving: 60–70% of compute cost for dev/staging environments.</p>
+    </div>
+  </div>
+
+  {% if schedules %}
+  <div style="margin-bottom:18px;">
+    <h4 style="margin:0 0 10px;font-size:13px;color:var(--text-2);">Active schedules ({{ schedules|length }})</h4>
+    {% for s in schedules %}
+    <div style="border:1px solid var(--border);border-radius:8px;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <div>
+        <strong style="font-size:14px;">{{ s.name }}</strong>
+        <div style="font-size:12px;color:var(--text-3);margin-top:2px;">{{ s.pattern }} · {{ (s.resource_ids | fromjson | length) if s.resource_ids else 0 }} resources</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:16px;">
+        <div style="text-align:right;">
+          <div style="font-size:18px;font-weight:700;color:var(--ok);">{{ format_money(s.est_monthly_savings_usd) }}/mo</div>
+          <div style="font-size:11px;color:var(--text-3);">estimated savings</div>
+        </div>
+        <form method="post" action="/schedules/{{ s.id }}/delete" onsubmit="return confirm('Delete this schedule?')">
+          <button type="submit" class="btn btn-ghost" style="font-size:12px;padding:4px 10px;color:var(--danger);border-color:var(--danger);">Delete</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <h4 style="margin:0 0 12px;font-size:13px;color:var(--text-2);">Create new schedule</h4>
+  <form method="post" action="/connections/{{ conn.id }}/schedules/new" style="display:grid;gap:12px;">
+    <div class="calc-grid" style="grid-template-columns:1fr 1fr 1fr;">
+      <label class="calc-field">
+        <span>Schedule name</span>
+        <input type="text" name="name" required placeholder="Dev instances — weekdays" />
+      </label>
+      <label class="calc-field">
+        <span>Turn ON at (hour UTC)</span>
+        <input type="number" name="hour_on" min="0" max="23" value="9" required />
+      </label>
+      <label class="calc-field">
+        <span>Turn OFF at (hour UTC)</span>
+        <input type="number" name="hour_off" min="0" max="23" value="18" required />
+      </label>
+      <label class="calc-field">
+        <span>Active days</span>
+        <select name="days_active">
+          <option value="weekdays">Weekdays (Mon–Fri)</option>
+          <option value="all">All days (7 days/week)</option>
+        </select>
+      </label>
+      <label class="calc-field">
+        <span>Avg hourly rate (USD)</span>
+        <input type="number" name="avg_hourly_usd" min="0" step="0.01" value="0.10"
+               placeholder="0.10" />
+      </label>
+    </div>
+
+    {% set all_resources = [] %}
+    {% if inventory.ec2 is defined %}{% set _ = all_resources.extend(inventory.ec2) %}{% endif %}
+    {% if inventory.rds is defined %}{% set _ = all_resources.extend(inventory.rds) %}{% endif %}
+    {% if inventory.vms is defined %}{% set _ = all_resources.extend(inventory.vms) %}{% endif %}
+    {% if inventory.compute is defined %}{% set _ = all_resources.extend(inventory.compute) %}{% endif %}
+    {% if inventory.vsphere_vms is defined %}{% set _ = all_resources.extend(inventory.vsphere_vms) %}{% endif %}
+    {% if inventory.os_servers is defined %}{% set _ = all_resources.extend(inventory.os_servers) %}{% endif %}
+
+    {% if all_resources %}
+    <div>
+      <span style="font-size:13px;font-weight:500;display:block;margin-bottom:8px;">Select resources to schedule (optional — leave blank to apply to all):</span>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px;max-height:200px;overflow-y:auto;border:1px solid var(--border);border-radius:6px;padding:10px;">
+        {% for r in all_resources %}
+        {% if r.schedulable %}
+        <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;">
+          <input type="checkbox" name="resource_ids" value="{{ r.id }}" />
+          <span>
+            <strong>{{ r.name }}</strong>
+            <span class="mono" style="color:var(--text-3);">{{ r.type }} · {{ r.region }}</span>
+          </span>
+        </label>
+        {% endif %}
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div>
+      <button type="submit" class="btn btn-primary">Create schedule</button>
+    </div>
+  </form>
+
+  <div style="margin-top:20px;padding:14px;background:var(--surface-2);border-radius:8px;">
+    <h4 style="margin:0 0 8px;font-size:13px;">How to implement this schedule in your cloud:</h4>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;font-size:12px;">
+      <div>
+        <strong>AWS — EventBridge + Lambda</strong>
+        <pre style="font-size:11px;background:var(--surface);padding:8px;border-radius:4px;overflow-x:auto;margin-top:4px;">aws events put-rule \
+  --name "stop-dev-6pm" \
+  --schedule "cron(0 18 ? * MON-FRI *)"
+# Then create Lambda to call
+# ec2.stop_instances()</pre>
+      </div>
+      <div>
+        <strong>Azure — Automation Runbooks</strong>
+        <pre style="font-size:11px;background:var(--surface);padding:8px;border-radius:4px;overflow-x:auto;margin-top:4px;">az automation runbook create \
+  --name "StopDevVMs" \
+  --resource-group myRG \
+  --automation-account myAA \
+  --type PowerShell
+# Schedule via Automation → Schedules</pre>
+      </div>
+      <div>
+        <strong>GCP — Cloud Scheduler + Functions</strong>
+        <pre style="font-size:11px;background:var(--surface);padding:8px;border-radius:4px;overflow-x:auto;margin-top:4px;">gcloud scheduler jobs create http \
+  stop-dev-vms \
+  --schedule "0 18 * * 1-5" \
+  --uri="https://REGION-PROJECT.cloudfunctions.net/stopVMs" \
+  --message-body='{"action":"stop"}'</pre>
+      </div>
+      <div>
+        <strong>VMware — vCenter + PowerCLI</strong>
+        <pre style="font-size:11px;background:var(--surface);padding:8px;border-radius:4px;overflow-x:auto;margin-top:4px;">Connect-VIServer vcenter.company.com
+# Stop VM at 18:00 via scheduled task
+$vm = Get-VM "dev-server-01"
+Stop-VM $vm -Confirm:$false
+# Or use vCenter Scheduled Tasks UI:
+# Actions → Schedule Task → Guest Shutdown</pre>
+      </div>
+      <div>
+        <strong>OpenStack — Heat / Nova CLI</strong>
+        <pre style="font-size:11px;background:var(--surface);padding:8px;border-radius:4px;overflow-x:auto;margin-top:4px;"># Stop instance via Nova CLI
+openstack server stop &lt;server-id&gt;
+openstack server start &lt;server-id&gt;
+# Automate with a cron job or
+# Mistral workflow at 18:00 / 09:00</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+{% endif %}{# end if inventory #}
+
+{% endblock %}
