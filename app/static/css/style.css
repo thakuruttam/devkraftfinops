@@ -950,7 +950,8 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 }
 .calc-field input[type="number"],
 .calc-field input[type="text"],
-.calc-field input[type="password"] {
+.calc-field input[type="password"],
+.calc-field input[type="date"] {
   padding: 7px 11px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);

@@ -2,54 +2,62 @@
 {% block title %}AI token cost calculator · CloudFinOps{% endblock %}
 {% block content %}
 
-<section class="hero hero-narrow">
-  <div class="hero-meta">AI · Token cost calculator</div>
-  <h1 class="hero-title">AI token cost calculator</h1>
-  <p class="hero-lede">
-    Two things on this page: your real Vertex AI / Gemini spend (if a GCP account is connected, shown below) and
-    a what-if calculator for any model — including Google Gemini on <strong>AI Studio</strong> and
-    <strong>GCP Vertex AI</strong> — to plan before you build. The calculator further down is reference
-    pricing only; nothing you type there is billed or read from any account.
-  </p>
+{% macro ai_kpis(d, tab) %}
+{% set cur = d.billing.currency or 'USD' %}
+{% if d.currencies_mixed %}
+<section class="exhibit" style="padding:10px 20px;background:var(--danger-tint,#fee);border:1px solid var(--danger);">
+  <span style="font-size:12.5px;color:var(--danger);"><strong>⚠ Mixed currencies:</strong> your connected accounts for this cloud bill in different currencies. This total sums them as if they were the same unit — treat it as unreliable until connections are split by currency.</span>
 </section>
-
-{% if ai_billing %}
-<section class="hero hero-narrow" style="padding-top:0;">
-  <div class="hero-meta">LIVE · YOUR ACCOUNT</div>
-  <p class="hero-lede" style="margin:0;">
-    Real Vertex AI / Gemini spend, pulled live from {{ ai_connection_names|join(', ') }} — actual dollars already billed, same billing export the connection page reads. Everything below this line is real; the calculator further down is a separate what-if tool.
-  </p>
+{% elif cur != 'USD' %}
+<section class="exhibit" style="padding:10px 20px;background:var(--accent-tint);border:1px solid var(--accent-line);">
+  <span style="font-size:12.5px;">This account bills in <strong>{{ cur }}</strong>, not USD — all figures below are shown in {{ cur }}.</span>
 </section>
-
+{% endif %}
 <section class="kpi-row">
   <div class="kpi kpi-accent">
     <span class="kpi-label">MTD spend</span>
-    <span class="kpi-value">{{ ai_billing.total|money }}</span>
+    <span class="kpi-value">{{ d.billing.total|money(cur) }}</span>
     <span class="kpi-foot">unblended cost · month to date</span>
   </div>
   <div class="kpi">
     <span class="kpi-label">vs same period last month</span>
-    <span class="kpi-value" style="color:{{ 'var(--danger)' if ai_billing.change_pct > 0 else 'var(--ok)' }}">
-      {{ '+' if ai_billing.change_pct > 0 else '' }}{{ ai_billing.change_pct }}%
+    <span class="kpi-value" style="color:{{ 'var(--danger)' if d.billing.change_pct > 0 else 'var(--ok)' }}">
+      {{ '+' if d.billing.change_pct > 0 else '' }}{{ d.billing.change_pct }}%
     </span>
-    <span class="kpi-foot">{{ ai_billing.prev_total|money }} prior period</span>
+    <span class="kpi-foot">{{ d.billing.prev_total|money(cur) }} prior period</span>
   </div>
   <div class="kpi">
     <span class="kpi-label">Daily average</span>
-    <span class="kpi-value">{{ ai_billing.daily_avg|money }}</span>
+    <span class="kpi-value">{{ d.billing.daily_avg|money(cur) }}</span>
     <span class="kpi-foot">per day (MTD avg)</span>
   </div>
-  {% if ai_forecast %}
+  {% if d.forecast %}
   <div class="kpi" style="border-left:2px dashed var(--border);">
     <span class="kpi-label">Month-end forecast</span>
-    <span class="kpi-value" style="color:var(--text-2);">~{{ ai_forecast.eom|money }}</span>
-    <span class="kpi-foot">{{ ai_forecast.days_remaining }}d left · {{ ai_forecast.pct_month }}% through month</span>
+    <span class="kpi-value" style="color:var(--text-2);">~{{ d.forecast.eom|money(cur) }}</span>
+    <span class="kpi-foot">{{ d.forecast.days_remaining }}d left · {{ d.forecast.pct_month }}% through month</span>
   </div>
   {% endif %}
   <div class="kpi">
     <span class="kpi-label">Top service</span>
-    <span class="kpi-value" style="font-size:15px;">{{ ai_billing.by_service[0].name if ai_billing.by_service else '—' }}</span>
-    <span class="kpi-foot">{{ ai_billing.by_service[0].cost|money if ai_billing.by_service else '' }}</span>
+    <span class="kpi-value" style="font-size:15px;">{{ d.billing.by_service[0].name if d.billing.by_service else '—' }}</span>
+    <span class="kpi-foot">{{ d.billing.by_service[0].cost|money(cur) if d.billing.by_service else '' }}</span>
+  </div>
+  {% set last7 = d.billing.daily[-7:] if d.billing.daily else [] %}
+  {% set total7 = last7 | sum(attribute='cost') %}
+  {% set max7 = ([(last7 | map(attribute='cost') | max) if last7 else 1, 0.01]|max) %}
+  <div class="kpi">
+    <span class="kpi-label">Last 7 days</span>
+    <span class="kpi-value">{{ total7|money(cur) }}</span>
+    {% if last7 %}
+    <div style="display:flex;gap:2px;align-items:flex-end;height:22px;margin-top:5px;">
+      {% for day in last7 %}
+      <div title="{{ day.date }}: {{ day.cost|money(cur) }}"
+           style="flex:1;min-width:0;height:{{ [(day.cost / max7 * 100)|round(0,'ceil')|int, 8]|max }}%;background:var(--accent);border-radius:2px 2px 0 0;opacity:{{ 0.55 if loop.index < loop.length else 1 }};"></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <span class="kpi-foot">daily breakdown, oldest → today</span>
   </div>
 </section>
 
@@ -58,34 +66,55 @@
     <span class="exhibit-tag">Spend trend</span>
     <h2 class="exhibit-title">Daily AI cost — month to date</h2>
   </div></div>
-  <div style="height:220px;position:relative;"><canvas id="aiDailyChart"></canvas></div>
+  <div style="height:220px;position:relative;"><canvas id="aiDailyChart-{{ tab }}"></canvas></div>
 </section>
 
-{% if ai_trend %}
+{% if d.trend %}
 <section class="exhibit">
   <div class="exhibit-head"><div>
     <span class="exhibit-tag">Historical</span>
     <h2 class="exhibit-title">Monthly AI spend — last 6 months</h2>
   </div></div>
-  <div style="height:200px;position:relative;"><canvas id="aiTrendChart"></canvas></div>
+  <div style="height:200px;position:relative;"><canvas id="aiTrendChart-{{ tab }}"></canvas></div>
 </section>
 {% endif %}
 
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;">
   <section class="exhibit">
-    <div class="exhibit-head"><div><span class="exhibit-tag">By service</span><h2 class="exhibit-title">Vertex / Gemini services</h2></div></div>
-    {% set max_svc = ai_billing.by_service[0].cost if ai_billing.by_service else 1 %}
+    <div class="exhibit-head"><div><span class="exhibit-tag">Last 7 days</span><h2 class="exhibit-title">Daily breakdown</h2></div></div>
+    {% set last7 = d.billing.daily[-7:] if d.billing.daily else [] %}
+    {% set max7t = ([(last7 | map(attribute='cost') | max) if last7 else 1, 0.01]|max) %}
+    {% set total7t = last7 | sum(attribute='cost') %}
+    <table class="data-table" style="width:100%;">
+      <thead><tr><th>Date</th><th style="text-align:right;">Cost</th><th style="text-align:right;">Share</th></tr></thead>
+      <tbody>
+      {% for day in last7|reverse %}
+      <tr>
+        <td><div style="display:flex;align-items:center;gap:8px;">
+          <div style="width:{{ [(day.cost / max7t * 80)|int, 4]|max }}px;height:6px;background:var(--accent);border-radius:3px;flex-shrink:0;"></div>
+          <span class="mono" style="font-size:13px;">{{ day.date }}{% if loop.first %} · today{% endif %}</span>
+        </div></td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;">{{ day.cost|money(cur) }}</td>
+        <td style="text-align:right;color:var(--text-3);font-size:12px;">{{ "%.1f"|format(day.cost / total7t * 100) if total7t else 0 }}%</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <section class="exhibit">
+    <div class="exhibit-head"><div><span class="exhibit-tag">By service</span><h2 class="exhibit-title">{{ 'Vertex / Gemini services' if tab == 'gcp' else 'OpenAI / Cognitive services' }}</h2></div></div>
+    {% set max_svc = d.billing.by_service[0].cost if d.billing.by_service else 1 %}
     <table class="data-table" style="width:100%;">
       <thead><tr><th>Service</th><th style="text-align:right;">MTD spend</th><th style="text-align:right;">Share</th></tr></thead>
       <tbody>
-      {% set total_svc = ai_billing.total or 1 %}
-      {% for s in ai_billing.by_service %}
+      {% set total_svc = d.billing.total or 1 %}
+      {% for s in d.billing.by_service %}
       <tr>
         <td><div style="display:flex;align-items:center;gap:8px;">
           <div style="width:{{ [(s.cost / max_svc * 80)|int, 4]|max }}px;height:6px;background:var(--accent);border-radius:3px;flex-shrink:0;"></div>
           <span>{{ s.name }}</span>
         </div></td>
-        <td style="text-align:right;font-variant-numeric:tabular-nums;">{{ s.cost|money }}</td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;">{{ s.cost|money(cur) }}</td>
         <td style="text-align:right;color:var(--text-3);font-size:12px;">{{ "%.1f"|format(s.cost / total_svc * 100) }}%</td>
       </tr>
       {% endfor %}
@@ -94,18 +123,18 @@
   </section>
   <section class="exhibit">
     <div class="exhibit-head"><div><span class="exhibit-tag">By region</span><h2 class="exhibit-title">Regional breakdown</h2></div></div>
-    {% set max_reg = ai_billing.by_region[0].cost if ai_billing.by_region else 1 %}
+    {% set max_reg = d.billing.by_region[0].cost if d.billing.by_region else 1 %}
     <table class="data-table" style="width:100%;">
       <thead><tr><th>Region</th><th style="text-align:right;">MTD spend</th><th style="text-align:right;">Share</th></tr></thead>
       <tbody>
-      {% set total_reg = ai_billing.total or 1 %}
-      {% for r in ai_billing.by_region %}
+      {% set total_reg = d.billing.total or 1 %}
+      {% for r in d.billing.by_region %}
       <tr>
         <td><div style="display:flex;align-items:center;gap:8px;">
           <div style="width:{{ [(r.cost / max_reg * 80)|int, 4]|max }}px;height:6px;background:var(--accent-2,#f59e0b);border-radius:3px;flex-shrink:0;"></div>
           <span class="mono" style="font-size:13px;">{{ r.name }}</span>
         </div></td>
-        <td style="text-align:right;font-variant-numeric:tabular-nums;">{{ r.cost|money }}</td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;">{{ r.cost|money(cur) }}</td>
         <td style="text-align:right;color:var(--text-3);font-size:12px;">{{ "%.1f"|format(r.cost / total_reg * 100) }}%</td>
       </tr>
       {% endfor %}
@@ -113,38 +142,108 @@
     </table>
   </section>
 </div>
+{% endmacro %}
+
+<style>
+  .ai-tab-btn { display:inline-flex; align-items:center; gap:7px; padding:8px 14px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--text-2); font-size:13px; font-weight:600; cursor:pointer; transition:all .1s; }
+  .ai-tab-btn:hover { border-color:var(--gray-300); background:var(--surface-2); }
+  .ai-tab-btn.on { border-color:var(--accent); background:var(--accent-tint); color:var(--text); }
+</style>
+
+<section class="hero hero-narrow">
+  <div class="hero-meta">AI · Token cost calculator</div>
+  <h1 class="hero-title">AI token cost calculator</h1>
+  <p class="hero-lede">
+    Two things on this page: your real AI spend per connected cloud (Vertex AI / Gemini for GCP, Azure OpenAI /
+    Cognitive Services for Azure — shown below when connected) and a what-if calculator for any model to plan
+    before you build. The calculator further down is reference pricing only; nothing you type there is billed
+    or read from any account.
+  </p>
+</section>
+
+{% set has_gcp = gcp_ai.billing %}
+{% set has_azure = azure_ai.billing %}
+{% if has_gcp or has_azure %}
+<section class="hero hero-narrow" style="padding-top:0;">
+  <div class="hero-meta">LIVE · YOUR ACCOUNTS</div>
+  <p class="hero-lede" style="margin:0;">
+    Real AI spend, pulled live from your connected accounts — actual dollars already billed. Everything in this section is real; the calculator further down is a separate what-if tool.
+  </p>
+</section>
+
+{% if has_gcp and has_azure %}
+<div style="display:flex;gap:8px;margin-bottom:14px;">
+  <button type="button" class="ai-tab-btn on" data-tab="gcp" onclick="aiSwitchTab('gcp')">
+    <span class="cloud-pill cloud-gcp">GCP</span> Vertex AI / Gemini
+  </button>
+  <button type="button" class="ai-tab-btn" data-tab="azure" onclick="aiSwitchTab('azure')">
+    <span class="cloud-pill cloud-azure">Azure</span> OpenAI / Cognitive Services
+  </button>
+</div>
+{% endif %}
+
+{% if has_gcp %}
+<div class="ai-tab-panel" data-tab="gcp" {% if has_azure %}style="display:block;"{% endif %}>
+  <p style="font-size:12.5px;color:var(--text-3);margin:0 0 10px;">Pulled live from {{ gcp_ai.connection_names|join(', ') }}.</p>
+  {{ ai_kpis(gcp_ai, 'gcp') }}
+</div>
+{% endif %}
+
+{% if has_azure %}
+<div class="ai-tab-panel" data-tab="azure" {% if has_gcp %}style="display:none;"{% endif %}>
+  <p style="font-size:12.5px;color:var(--text-3);margin:0 0 10px;">Pulled live from {{ azure_ai.connection_names|join(', ') }}.</p>
+  {{ ai_kpis(azure_ai, 'azure') }}
+</div>
+{% endif %}
 
 <script>
+function aiSwitchTab(tab) {
+  document.querySelectorAll('.ai-tab-panel').forEach(function(el) {
+    el.style.display = el.getAttribute('data-tab') === tab ? 'block' : 'none';
+  });
+  document.querySelectorAll('.ai-tab-btn').forEach(function(el) {
+    el.classList.toggle('on', el.getAttribute('data-tab') === tab);
+  });
+}
+
 document.addEventListener('DOMContentLoaded', function() {
-  var daily = {{ ai_billing.daily | tojson }};
-  var labels = daily.map(function(d){ return d.date.slice(5); });
-  var values = daily.map(function(d){ return d.cost; });
-  var ctx = document.getElementById('aiDailyChart').getContext('2d');
-  new Chart(ctx, {
-    type: 'bar',
-    data: { labels: labels, datasets: [{ label: 'Daily AI spend ($)', data: values,
-      backgroundColor: 'rgba(5,163,100,0.25)', borderColor: 'rgba(5,163,100,0.9)',
-      borderWidth: 1, borderRadius: 2 }] },
-    options: { responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true, ticks: { callback: function(v){ return '$'+v.toLocaleString(); } } },
-                x: { ticks: { maxTicksLimit: 10, maxRotation: 0 } } } }
-  });
-  {% if ai_trend %}
-  var trendData = {{ ai_trend | tojson }};
-  var ctx2 = document.getElementById('aiTrendChart').getContext('2d');
-  new Chart(ctx2, {
-    type: 'bar',
-    data: { labels: trendData.map(function(d){ return d.month; }),
-      datasets: [{ data: trendData.map(function(d){ return d.cost; }),
-        backgroundColor: trendData.map(function(d,i){ return i===trendData.length-1?'rgba(5,163,100,0.5)':'rgba(99,102,241,0.3)'; }),
-        borderColor: trendData.map(function(d,i){ return i===trendData.length-1?'rgba(5,163,100,1)':'rgba(99,102,241,0.8)'; }),
-        borderWidth: 1, borderRadius: 3 }] },
-    options: { responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true, ticks: { callback: function(v){ return '$'+v.toLocaleString(); } } },
-                x: { ticks: { maxRotation: 0 } } } }
-  });
+  function initCharts(tab, dailyData, trendData, cur) {
+    function fmtAxis(v) { return (cur === 'USD' ? '$' : (cur + ' ')) + v.toLocaleString(); }
+    var dailyCanvas = document.getElementById('aiDailyChart-' + tab);
+    if (!dailyCanvas) return;
+    var labels = dailyData.map(function(d){ return d.date.slice(5); });
+    var values = dailyData.map(function(d){ return d.cost; });
+    new Chart(dailyCanvas.getContext('2d'), {
+      type: 'bar',
+      data: { labels: labels, datasets: [{ label: 'Daily AI spend (' + cur + ')', data: values,
+        backgroundColor: 'rgba(5,163,100,0.25)', borderColor: 'rgba(5,163,100,0.9)',
+        borderWidth: 1, borderRadius: 2 }] },
+      options: { responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true, ticks: { callback: fmtAxis } },
+                  x: { ticks: { maxTicksLimit: 10, maxRotation: 0 } } } }
+    });
+    var trendCanvas = document.getElementById('aiTrendChart-' + tab);
+    if (trendCanvas && trendData && trendData.length) {
+      new Chart(trendCanvas.getContext('2d'), {
+        type: 'bar',
+        data: { labels: trendData.map(function(d){ return d.month; }),
+          datasets: [{ data: trendData.map(function(d){ return d.cost; }),
+            backgroundColor: trendData.map(function(d,i){ return i===trendData.length-1?'rgba(5,163,100,0.5)':'rgba(99,102,241,0.3)'; }),
+            borderColor: trendData.map(function(d,i){ return i===trendData.length-1?'rgba(5,163,100,1)':'rgba(99,102,241,0.8)'; }),
+            borderWidth: 1, borderRadius: 3 }] },
+        options: { responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { callback: fmtAxis } },
+                    x: { ticks: { maxRotation: 0 } } } }
+      });
+    }
+  }
+  {% if has_gcp %}
+  initCharts('gcp', {{ gcp_ai.billing.daily | tojson }}, {{ (gcp_ai.trend or [])| tojson }}, {{ (gcp_ai.billing.currency or 'USD')|tojson }});
+  {% endif %}
+  {% if has_azure %}
+  initCharts('azure', {{ azure_ai.billing.daily | tojson }}, {{ (azure_ai.trend or [])| tojson }}, {{ (azure_ai.billing.currency or 'USD')|tojson }});
   {% endif %}
 });
 </script>

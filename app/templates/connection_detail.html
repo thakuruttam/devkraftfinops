@@ -34,6 +34,24 @@
   </div>
 </section>
 
+<section class="exhibit">
+  <form method="get" action="/connections/{{ conn.id }}" style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;">
+    <label class="calc-field">
+      <span>From</span>
+      <input type="date" name="start" value="{{ range_start.isoformat() if range_start else '' }}" />
+    </label>
+    <label class="calc-field">
+      <span>To</span>
+      <input type="date" name="end" value="{{ range_end.isoformat() if range_end else '' }}" />
+    </label>
+    <button type="submit" class="btn btn-primary">Apply range</button>
+    {% if range_start %}<a href="/connections/{{ conn.id }}" class="btn btn-ghost">Reset to month-to-date</a>{% endif %}
+    <span style="font-size:12px;color:var(--text-3);margin-left:auto;">
+      {% if range_start %}Showing {{ range_start.isoformat() }} → {{ range_end.isoformat() }}{% else %}Showing month-to-date (default){% endif %}
+    </span>
+  </form>
+</section>
+
 {% if billing_error %}
 <section class="exhibit">
   <div class="conn-alert" style="margin:0;"><strong>Could not fetch live data ·</strong> {{ billing_error }}</div>
@@ -41,6 +59,13 @@
 {% endif %}
 
 {% if billing %}
+{% set cur = billing.currency or 'USD' %}
+
+{% if cur != 'USD' %}
+<section class="exhibit" style="padding:10px 20px;background:var(--accent-tint);border:1px solid var(--accent-line);">
+  <span style="font-size:12.5px;">This account bills in <strong>{{ cur }}</strong>, not USD — all figures below are shown in {{ cur }}.</span>
+</section>
+{% endif %}
 
 {% if anomalies %}
 <section class="exhibit" style="border-left:3px solid var(--warn);">
@@ -50,8 +75,8 @@
   {% for a in anomalies %}
   <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;">
     <strong>{{ a.service }}</strong>
-    <span style="color:var(--danger);">+{{ a.pct }}%  (+{{ format_money(a.delta) }}/mo)</span>
-    <span style="color:var(--text-3);">{{ format_money(a.prev) }} → {{ format_money(a.current) }}</span>
+    <span style="color:var(--danger);">+{{ a.pct }}%  (+{{ format_money(a.delta, cur) }}/mo)</span>
+    <span style="color:var(--text-3);">{{ format_money(a.prev, cur) }} → {{ format_money(a.current, cur) }}</span>
   </div>
   {% endfor %}
 </section>
@@ -59,56 +84,79 @@
 
 <section class="kpi-row">
   <div class="kpi kpi-accent">
-    <span class="kpi-label">MTD spend</span>
-    <span class="kpi-value">{{ format_money(billing.total) }}</span>
-    <span class="kpi-foot">unblended cost · month to date</span>
+    <span class="kpi-label">{{ 'Spend' if range_start else 'MTD spend' }}</span>
+    <span class="kpi-value">{{ format_money(billing.total, cur) }}</span>
+    <span class="kpi-foot">{% if range_start %}unblended cost · selected range{% else %}unblended cost · month to date{% endif %}</span>
   </div>
   <div class="kpi">
-    <span class="kpi-label">vs same period last month</span>
+    <span class="kpi-label">{{ 'vs prior equal period' if range_start else 'vs same period last month' }}</span>
     <span class="kpi-value" style="color:{{ 'var(--danger)' if billing.change_pct > 0 else 'var(--ok)' }}">
       {{ '+' if billing.change_pct > 0 else '' }}{{ billing.change_pct }}%
     </span>
-    <span class="kpi-foot">{{ format_money(billing.prev_total) }} prior period</span>
+    <span class="kpi-foot">{{ format_money(billing.prev_total, cur) }} prior period</span>
   </div>
   <div class="kpi">
     <span class="kpi-label">Daily average</span>
-    <span class="kpi-value">{{ format_money(billing.daily_avg) }}</span>
+    <span class="kpi-value">{{ format_money(billing.daily_avg, cur) }}</span>
     <span class="kpi-foot">per day (MTD avg)</span>
   </div>
   {% if forecast %}
   <div class="kpi" style="border-left:2px dashed var(--border);">
     <span class="kpi-label">Month-end forecast</span>
-    <span class="kpi-value" style="color:var(--text-2);">~{{ format_money(forecast.eom) }}</span>
+    <span class="kpi-value" style="color:var(--text-2);">~{{ format_money(forecast.eom, cur) }}</span>
     <span class="kpi-foot">{{ forecast.days_remaining }}d left · {{ forecast.pct_month }}% through month</span>
   </div>
   {% endif %}
   <div class="kpi">
     <span class="kpi-label">Top service</span>
     <span class="kpi-value" style="font-size:15px;">{{ billing.by_service[0].name.split(' ')[0] if billing.by_service else '—' }}</span>
-    <span class="kpi-foot">{{ format_money(billing.by_service[0].cost) if billing.by_service else '' }}</span>
+    <span class="kpi-foot">{{ format_money(billing.by_service[0].cost, cur) if billing.by_service else '' }}</span>
+  </div>
+  {% set last7 = billing.daily[-7:] if billing.daily else [] %}
+  {% set total7 = last7 | sum(attribute='cost') %}
+  {% set max7 = ([(last7 | map(attribute='cost') | max) if last7 else 1, 0.01]|max) %}
+  <div class="kpi">
+    <span class="kpi-label">Last 7 days</span>
+    <span class="kpi-value">{{ format_money(total7, cur) }}</span>
+    {% if last7 %}
+    <div style="display:flex;gap:2px;align-items:flex-end;height:22px;margin-top:5px;">
+      {% for d in last7 %}
+      <div title="{{ d.date }}: {{ format_money(d.cost, cur) }}"
+           style="flex:1;min-width:0;height:{{ [(d.cost / max7 * 100)|round(0,'ceil')|int, 8]|max }}%;background:var(--accent);border-radius:2px 2px 0 0;opacity:{{ 0.55 if loop.index < loop.length else 1 }};"></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <span class="kpi-foot">daily breakdown, oldest → today</span>
   </div>
 </section>
 
 {% if conn.monthly_budget_usd and conn.monthly_budget_usd > 0 %}
-{% set budget_pct = [(billing.total / conn.monthly_budget_usd * 100)|int, 100]|min %}
-{% set budget_color = 'var(--danger)' if budget_pct >= 90 else ('var(--warn)' if budget_pct >= 70 else 'var(--ok)') %}
 <section class="exhibit" style="padding:14px 20px;">
+  {% if cur != 'USD' %}
+  <div style="font-size:13px;">
+    <strong>Monthly budget: {{ format_money(conn.monthly_budget_usd, 'USD') }}</strong>
+    <span style="color:var(--text-3);"> — budget tracking isn't shown: this account bills in {{ cur }}, and the budget is set in USD with no currency conversion applied. Re-enter the budget in {{ cur }} terms, or ask for cross-currency support to be added, to get accurate % used.</span>
+  </div>
+  {% else %}
+  {% set budget_pct = [(billing.total / conn.monthly_budget_usd * 100)|int, 100]|min %}
+  {% set budget_color = 'var(--danger)' if budget_pct >= 90 else ('var(--warn)' if budget_pct >= 70 else 'var(--ok)') %}
   <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:13px;">
-    <strong>Monthly budget: {{ format_money(conn.monthly_budget_usd) }}</strong>
-    <span style="color:{{ budget_color }};font-weight:600;">{{ budget_pct }}% used · {{ format_money(billing.total) }} of {{ format_money(conn.monthly_budget_usd) }}</span>
+    <strong>Monthly budget: {{ format_money(conn.monthly_budget_usd, cur) }}</strong>
+    <span style="color:{{ budget_color }};font-weight:600;">{{ budget_pct }}% used · {{ format_money(billing.total, cur) }} of {{ format_money(conn.monthly_budget_usd, cur) }}</span>
   </div>
   <div style="background:var(--surface-2);border-radius:4px;height:8px;overflow:hidden;">
     <div style="width:{{ budget_pct }}%;height:100%;background:{{ budget_color }};border-radius:4px;"></div>
   </div>
   {% if budget_pct >= 90 %}<p style="margin:6px 0 0;font-size:12px;color:var(--danger);">⚠ Over 90% of budget — review spend immediately.</p>
   {% elif budget_pct >= 70 %}<p style="margin:6px 0 0;font-size:12px;color:var(--warn);">Budget alert: 70% threshold reached.</p>{% endif %}
+  {% endif %}
 </section>
 {% endif %}
 
 <section class="exhibit">
   <div class="exhibit-head"><div>
     <span class="exhibit-tag">Spend trend</span>
-    <h2 class="exhibit-title">Daily cost — month to date</h2>
+    <h2 class="exhibit-title">Daily cost{% if range_start %} — {{ range_start.isoformat() }} to {{ range_end.isoformat() }}{% else %} — month to date{% endif %}</h2>
   </div></div>
   <div style="height:220px;position:relative;"><canvas id="dailyChart"></canvas></div>
 </section>
@@ -123,22 +171,45 @@
 </section>
 {% endif %}
 
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;">
   <section class="exhibit">
-    <div class="exhibit-head"><div><span class="exhibit-tag">By service</span><h2 class="exhibit-title">Top services</h2></div></div>
+    <div class="exhibit-head"><div><span class="exhibit-tag">Last 7 days</span><h2 class="exhibit-title">Daily breakdown</h2></div></div>
+    {% set last7 = billing.daily[-7:] if billing.daily else [] %}
+    {% set max7t = ([(last7 | map(attribute='cost') | max) if last7 else 1, 0.01]|max) %}
+    {% set total7t = last7 | sum(attribute='cost') %}
+    <table class="data-table" style="width:100%;">
+      <thead><tr><th>Date</th><th style="text-align:right;">Cost</th><th style="text-align:right;">Share</th></tr></thead>
+      <tbody>
+      {% for day in last7|reverse %}
+      <tr>
+        <td><div style="display:flex;align-items:center;gap:8px;">
+          <div style="width:{{ [(day.cost / max7t * 80)|int, 4]|max }}px;height:6px;background:var(--accent);border-radius:3px;flex-shrink:0;"></div>
+          <span class="mono" style="font-size:13px;">{{ day.date }}{% if loop.first %} · today{% endif %}</span>
+        </div></td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;">{{ format_money(day.cost, cur) }}</td>
+        <td style="text-align:right;color:var(--text-3);font-size:12px;">{{ "%.1f"|format(day.cost / total7t * 100) if total7t else 0 }}%</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <section class="exhibit">
+    <div class="exhibit-head"><div><span class="exhibit-tag">By service</span><h2 class="exhibit-title">Top services · usage</h2><p class="exhibit-sub">Usage differs by unit per service (GB, hours, requests…) — bar length reflects relative cost, not the usage number, since usage amounts across different units aren't directly comparable.</p></div></div>
     {% set max_svc = billing.by_service[0].cost if billing.by_service else 1 %}
     <table class="data-table" style="width:100%;">
-      <thead><tr><th>Service</th><th style="text-align:right;">MTD spend</th><th style="text-align:right;">Share</th></tr></thead>
+      <thead><tr><th>Service</th><th style="text-align:right;">Usage</th></tr></thead>
       <tbody>
-      {% set total_svc = billing.total or 1 %}
       {% for s in billing.by_service %}
       <tr>
         <td><div style="display:flex;align-items:center;gap:8px;">
           <div style="width:{{ [(s.cost / max_svc * 80)|int, 4]|max }}px;height:6px;background:var(--accent);border-radius:3px;flex-shrink:0;"></div>
           <span>{{ s.name }}</span>
         </div></td>
-        <td style="text-align:right;font-variant-numeric:tabular-nums;">{{ format_money(s.cost) }}</td>
-        <td style="text-align:right;color:var(--text-3);font-size:12px;">{{ "%.1f"|format(s.cost / total_svc * 100) }}%</td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;">
+          {% if s.usage_unit is defined and s.usage_unit %}{{ "{:,.2f}".format(s.usage_amount) }} {{ s.usage_unit }}
+          {% elif s.usage_amount is defined %}{{ "{:,.2f}".format(s.usage_amount) }} <span style="color:var(--text-3);font-size:11px;">(unit n/a)</span>
+          {% else %}—{% endif %}
+        </td>
       </tr>
       {% endfor %}
       </tbody>
@@ -157,7 +228,7 @@
           <div style="width:{{ [(r.cost / max_reg * 80)|int, 4]|max }}px;height:6px;background:var(--accent-2,#f59e0b);border-radius:3px;flex-shrink:0;"></div>
           <span class="mono" style="font-size:13px;">{{ r.name }}</span>
         </div></td>
-        <td style="text-align:right;font-variant-numeric:tabular-nums;">{{ format_money(r.cost) }}</td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;">{{ format_money(r.cost, cur) }}</td>
         <td style="text-align:right;color:var(--text-3);font-size:12px;">{{ "%.1f"|format(r.cost / total_reg * 100) }}%</td>
       </tr>
       {% endfor %}
@@ -181,7 +252,7 @@
     </div>
     <div style="text-align:right;">
       <div style="font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px;">Total potential savings</div>
-      <div style="font-size:26px;font-weight:700;color:var(--accent);letter-spacing:-.02em;">{{ format_money(recommendations|sum(attribute='est_savings')) }}</div>
+      <div style="font-size:26px;font-weight:700;color:var(--accent);letter-spacing:-.02em;">{{ format_money(recommendations|sum(attribute='est_savings'), cur) }}</div>
       <div style="font-size:11px;color:var(--text-3);">per month</div>
     </div>
   </div>
@@ -208,10 +279,10 @@
       </div>
       <div style="text-align:right;min-width:120px;flex-shrink:0;">
         {% if rec.est_savings > 0 %}
-        <div style="font-size:24px;font-weight:700;color:var(--accent);letter-spacing:-.02em;">{{ format_money(rec.est_savings) }}</div>
+        <div style="font-size:24px;font-weight:700;color:var(--accent);letter-spacing:-.02em;">{{ format_money(rec.est_savings, cur) }}</div>
         <div style="font-size:11px;color:var(--text-3);margin-bottom:4px;">savings / mo</div>
         {% if rec.current_monthly > 0 %}
-        <div style="font-size:11px;color:var(--text-3);">Current: {{ format_money(rec.current_monthly) }}/mo</div>
+        <div style="font-size:11px;color:var(--text-3);">Current: {{ format_money(rec.current_monthly, cur) }}/mo</div>
         {% endif %}
         {% endif %}
         <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;align-items:flex-end;">
@@ -250,12 +321,12 @@
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;">
         <div style="background:var(--surface-2);border:1px solid var(--line-soft);border-radius:8px;padding:12px 14px;text-align:center;">
           <div style="font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">Monthly savings</div>
-          <div style="font-size:20px;font-weight:700;color:var(--accent);">{{ format_money(rec.est_savings) }}</div>
+          <div style="font-size:20px;font-weight:700;color:var(--accent);">{{ format_money(rec.est_savings, cur) }}</div>
           <div style="font-size:11px;color:var(--text-3);">per month</div>
         </div>
         <div style="background:var(--surface-2);border:1px solid var(--line-soft);border-radius:8px;padding:12px 14px;text-align:center;">
           <div style="font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">Annual savings</div>
-          <div style="font-size:20px;font-weight:700;color:var(--accent);">{{ format_money(rec.est_savings * 12) }}</div>
+          <div style="font-size:20px;font-weight:700;color:var(--accent);">{{ format_money(rec.est_savings * 12, cur) }}</div>
           <div style="font-size:11px;color:var(--text-3);">per year</div>
         </div>
         <div style="background:var(--surface-2);border:1px solid var(--line-soft);border-radius:8px;padding:12px 14px;text-align:center;">
@@ -271,7 +342,7 @@
         <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);margin-bottom:10px;">Where the savings come from · {{ rec.service }}</div>
         <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-3);margin-bottom:4px;">
           <span>Current spend</span>
-          <span>{{ format_money(rec.current_monthly) }}/mo</span>
+          <span>{{ format_money(rec.current_monthly, cur) }}/mo</span>
         </div>
         <div style="background:var(--line);border-radius:4px;height:10px;overflow:hidden;margin-bottom:8px;position:relative;">
           <div style="width:100%;height:100%;background:#ef444440;border-radius:4px;"></div>
@@ -280,11 +351,11 @@
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
           <div style="display:flex;align-items:center;gap:6px;">
             <div style="width:10px;height:10px;border-radius:2px;background:var(--ok);flex-shrink:0;"></div>
-            <span>After optimisation: <strong>{{ format_money(after_monthly) }}/mo</strong></span>
+            <span>After optimisation: <strong>{{ format_money(after_monthly, cur) }}/mo</strong></span>
           </div>
           <div style="display:flex;align-items:center;gap:6px;">
             <div style="width:10px;height:10px;border-radius:2px;background:#ef444440;border:1px solid #ef4444;flex-shrink:0;"></div>
-            <span>Saving: <strong style="color:var(--accent);">{{ format_money(rec.est_savings) }}/mo</strong></span>
+            <span>Saving: <strong style="color:var(--accent);">{{ format_money(rec.est_savings, cur) }}/mo</strong></span>
           </div>
         </div>
       </div>
@@ -347,18 +418,20 @@ function toggleRecDetail(id) {
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+  var CUR = {{ cur|tojson }};
+  function fmtAxis(v) { return (CUR === 'USD' ? '$' : (CUR + ' ')) + v.toLocaleString(); }
   var daily = {{ billing.daily | tojson }};
   var labels = daily.map(function(d){ return d.date.slice(5); });
   var values = daily.map(function(d){ return d.cost; });
   var ctx = document.getElementById('dailyChart').getContext('2d');
   new Chart(ctx, {
     type: 'bar',
-    data: { labels: labels, datasets: [{ label: 'Daily spend ($)', data: values,
+    data: { labels: labels, datasets: [{ label: 'Daily spend (' + CUR + ')', data: values,
       backgroundColor: 'rgba(5,163,100,0.25)', borderColor: 'rgba(5,163,100,0.9)',
       borderWidth: 1, borderRadius: 2 }] },
     options: { responsive: true, maintainAspectRatio: false,
       plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true, ticks: { callback: function(v){ return '$'+v.toLocaleString(); } } },
+      scales: { y: { beginAtZero: true, ticks: { callback: fmtAxis } },
                 x: { ticks: { maxTicksLimit: 10, maxRotation: 0 } } } }
   });
   {% if trend %}
@@ -373,7 +446,7 @@ document.addEventListener('DOMContentLoaded', function() {
         borderWidth: 1, borderRadius: 3 }] },
     options: { responsive: true, maintainAspectRatio: false,
       plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true, ticks: { callback: function(v){ return '$'+v.toLocaleString(); } } },
+      scales: { y: { beginAtZero: true, ticks: { callback: fmtAxis } },
                 x: { ticks: { maxRotation: 0 } } } }
   });
   {% endif %}

@@ -316,8 +316,12 @@ def _invalidate_billing_cache(conn_id: int) -> None:
 
 
 def _fetch_aws_billing_detail(access_key_id: str, secret_key: str,
-                               session_token: Optional[str] = None) -> dict:
-    """Fetch per-service, per-region, and daily cost breakdown from AWS Cost Explorer."""
+                               session_token: Optional[str] = None,
+                               range_start=None, range_end=None) -> dict:
+    """Fetch per-service, per-region, and daily cost breakdown from AWS Cost Explorer.
+    range_start/range_end (date objects, inclusive), if given, override the
+    default "month to date" window — "prior period" becomes the immediately
+    preceding window of the same length, not necessarily the calendar month."""
     try:
         import boto3
         from botocore.exceptions import ClientError, NoCredentialsError
@@ -334,19 +338,27 @@ def _fetch_aws_billing_detail(access_key_id: str, secret_key: str,
     )
 
     today = datetime.utcnow().date()
-    start = today.replace(day=1)                        # 1st of current month
-    end = today + timedelta(days=1)                     # exclusive end (includes today)
-    prev_last = start - timedelta(days=1)               # last day of prev month
-    prev_start = prev_last.replace(day=1)               # 1st of prev month
-    prev_day = min(today.day, prev_last.day)
-    prev_end = prev_start.replace(day=prev_day) + timedelta(days=1)
-    days_elapsed = max(1, today.day)
+    if range_start and range_end:
+        start = range_start
+        end = range_end + timedelta(days=1)                 # exclusive upper bound
+        period_days = (range_end - range_start).days + 1
+        prev_end = range_start
+        prev_start = range_start - timedelta(days=period_days)
+        days_elapsed = period_days
+    else:
+        start = today.replace(day=1)                        # 1st of current month
+        end = today + timedelta(days=1)                     # exclusive end (includes today)
+        prev_last = start - timedelta(days=1)               # last day of prev month
+        prev_start = prev_last.replace(day=1)               # 1st of prev month
+        prev_day = min(today.day, prev_last.day)
+        prev_end = prev_start.replace(day=prev_day) + timedelta(days=1)
+        days_elapsed = max(1, today.day)
 
     try:
         resp_svc = ce.get_cost_and_usage(
             TimePeriod={"Start": str(start), "End": str(end)},
             Granularity="MONTHLY",
-            Metrics=["UnblendedCost"],
+            Metrics=["UnblendedCost", "UsageQuantity"],
             GroupBy=[{"Type": "DIMENSION", "Key": "SERVICE"}],
         )
         resp_region = ce.get_cost_and_usage(
@@ -373,13 +385,23 @@ def _fetch_aws_billing_detail(access_key_id: str, secret_key: str,
     except (ClientError, NoCredentialsError) as e:
         raise RuntimeError(str(e))
 
-    # By service
+    # By service. Note: AWS reports one UsageQuantity per service group even
+    # though a service (e.g. EC2: instance-hours, EBS GB-months, data
+    # transfer GB) can span several incompatible usage types underneath —
+    # this is the same simplification AWS's own Cost Explorer console makes
+    # at the SERVICE grouping level; a fully precise breakdown would need
+    # grouping by USAGE_TYPE instead, which explodes into many more rows.
     services = []
     for result in resp_svc.get("ResultsByTime", []):
         for g in result.get("Groups", []):
             cost = float(g["Metrics"]["UnblendedCost"]["Amount"])
             if cost > 0.01:
-                services.append({"name": g["Keys"][0], "cost": round(cost, 2)})
+                uq = g["Metrics"].get("UsageQuantity", {})
+                services.append({
+                    "name": g["Keys"][0], "cost": round(cost, 2),
+                    "usage_amount": round(float(uq.get("Amount", 0)), 2),
+                    "usage_unit": uq.get("Unit", ""),
+                })
     services.sort(key=lambda x: -x["cost"])
 
     services_prev = []
@@ -423,6 +445,7 @@ def _fetch_aws_billing_detail(access_key_id: str, secret_key: str,
         "by_service_prev": services_prev[:15],
         "by_region": regions[:10],
         "daily": daily,
+        "currency": "USD",  # AWS Cost Explorer always reports in USD regardless of account settings
     }
 
 
@@ -506,7 +529,7 @@ def _azure_retry_after_seconds(resp) -> float:
     return max(waits) if waits else 10.0
 
 
-def _azure_cost_query(token: str, subscription_id: str, body: dict) -> dict:
+def _azure_cost_query(token: str, subscription_id: str, body: dict, retry: bool = True) -> dict:
     import httpx
     url = (
         f"https://management.azure.com/subscriptions/{subscription_id}"
@@ -515,7 +538,8 @@ def _azure_cost_query(token: str, subscription_id: str, body: dict) -> dict:
     dims = body.get("dataset", {}).get("grouping")
     gran = body.get("dataset", {}).get("granularity")
 
-    for attempt in (1, 2):
+    attempts = (1, 2) if retry else (1,)
+    for attempt in attempts:
         _azlog(f"cost query → sub={subscription_id} grouping={dims} granularity={gran} "
                f"period={body.get('timePeriod')} attempt={attempt}")
         resp = httpx.post(
@@ -528,7 +552,7 @@ def _azure_cost_query(token: str, subscription_id: str, body: dict) -> dict:
         if resp.status_code == 429:
             wait = _azure_retry_after_seconds(resp)
             _azlog(f"429 (attempt {attempt}) — Azure says retry after {wait}s · body={resp.text[:300]}")
-            if attempt == 1 and wait <= 65:
+            if retry and attempt == 1 and wait <= 65:
                 # The 5-query billing-detail fetch fires in a tight loop and can
                 # easily exhaust Azure's small per-quota-bucket allowance on the
                 # very first call — a short, bounded wait-and-retry here clears
@@ -551,6 +575,7 @@ def _azure_parse_rows(data: dict, group_col: str = None) -> list:
     rows = props.get("rows", [])
     cost_idx = next((i for i, c in enumerate(cols) if c in ("cost", "pretaxcost", "amortizedcost")), 0)
     date_idx = next((i for i, c in enumerate(cols) if c == "usagedate"), -1)
+    currency_idx = next((i for i, c in enumerate(cols) if c == "currency"), -1)
     group_idx = -1
     if group_col:
         group_idx = next((i for i, c in enumerate(cols) if group_col.lower() in c.lower()), -1)
@@ -563,21 +588,45 @@ def _azure_parse_rows(data: dict, group_col: str = None) -> list:
         if date_idx >= 0:
             raw = str(int(row[date_idx]))
             entry["date"] = f"{raw[:4]}-{raw[4:6]}-{raw[6:8]}" if len(raw) == 8 else raw[:10]
+        if currency_idx >= 0 and row[currency_idx]:
+            entry["currency"] = str(row[currency_idx])
         results.append(entry)
     return results
 
 
+def _azure_rows_currency(rows: list, default: str = "USD") -> str:
+    """Azure Cost Management returns the billing currency per row (it's whatever
+    the subscription actually bills in — often not USD, e.g. INR) — pull it off
+    the first row that has one rather than assuming USD."""
+    for r in rows:
+        if r.get("currency"):
+            return r["currency"]
+    return default
+
+
 def _fetch_azure_billing_detail(azure_tenant_id: str, subscription_id: str,
-                                 client_id: str, client_secret: str) -> dict:
+                                 client_id: str, client_secret: str, retry: bool = True,
+                                 range_start=None, range_end=None) -> dict:
+    """range_start/range_end (date objects, inclusive), if given, override the
+    default "month to date" window — "prior period" becomes the immediately
+    preceding window of the same length, not necessarily the calendar month."""
     token = _fetch_azure_token(azure_tenant_id, client_id, client_secret)
     today = datetime.utcnow().date()
-    start = today.replace(day=1)
-    end = today
-    prev_last = start - timedelta(days=1)
-    prev_start = prev_last.replace(day=1)
-    prev_day = min(today.day, prev_last.day)
-    prev_end = prev_start.replace(day=prev_day)
-    days_elapsed = max(1, today.day)
+    if range_start and range_end:
+        start = range_start
+        end = range_end                                   # Azure's "to" already includes the full day
+        period_days = (range_end - range_start).days + 1
+        prev_end = range_start - timedelta(days=1)
+        prev_start = prev_end - timedelta(days=period_days - 1)
+        days_elapsed = period_days
+    else:
+        start = today.replace(day=1)
+        end = today
+        prev_last = start - timedelta(days=1)
+        prev_start = prev_last.replace(day=1)
+        prev_day = min(today.day, prev_last.day)
+        prev_end = prev_start.replace(day=prev_day)
+        days_elapsed = max(1, today.day)
 
     def _body(fr, to, group_dim=None, granularity="None"):
         b = {
@@ -593,14 +642,42 @@ def _fetch_azure_billing_detail(azure_tenant_id: str, subscription_id: str,
             b["dataset"]["grouping"] = [{"type": "Dimension", "name": group_dim}]
         return b
 
-    resp_svc = _azure_cost_query(token, subscription_id, _body(start, end, "ServiceName"))
-    resp_region = _azure_cost_query(token, subscription_id, _body(start, end, "ResourceLocation"))
-    resp_daily = _azure_cost_query(token, subscription_id, _body(start, end, granularity="Daily"))
-    resp_prev = _azure_cost_query(token, subscription_id, _body(prev_start, prev_end))
-    resp_prev_svc = _azure_cost_query(token, subscription_id, _body(prev_start, prev_end, "ServiceName"))
+    # Cost + UsageQuantity together for the by-service table — Azure's Query
+    # API doesn't reliably return a unit-of-measure alongside an aggregate
+    # UsageQuantity, so this is a bare number without a unit label (surfaced
+    # honestly as such in the UI, rather than guessing a unit that could be
+    # wrong).
+    resp_svc = _azure_cost_query(token, subscription_id, {
+        "type": "Usage", "timeframe": "Custom",
+        "timePeriod": {"from": f"{start}T00:00:00+00:00", "to": f"{end}T23:59:59+00:00"},
+        "dataset": {
+            "granularity": "None",
+            "aggregation": {"totalCost": {"name": "Cost", "function": "Sum"},
+                             "totalUsage": {"name": "UsageQuantity", "function": "Sum"}},
+            "grouping": [{"type": "Dimension", "name": "ServiceName"}],
+        },
+    }, retry=retry)
+    resp_region = _azure_cost_query(token, subscription_id, _body(start, end, "ResourceLocation"), retry=retry)
+    resp_daily = _azure_cost_query(token, subscription_id, _body(start, end, granularity="Daily"), retry=retry)
+    resp_prev = _azure_cost_query(token, subscription_id, _body(prev_start, prev_end), retry=retry)
+    resp_prev_svc = _azure_cost_query(token, subscription_id, _body(prev_start, prev_end, "ServiceName"), retry=retry)
 
-    services = sorted([r for r in _azure_parse_rows(resp_svc, "ServiceName") if r["cost"] > 0.01],
-                      key=lambda x: -x["cost"])
+    services = []
+    _svc_props = resp_svc.get("properties", {})
+    _svc_cols = [c["name"].lower() for c in _svc_props.get("columns", [])]
+    _cost_idx = next((i for i, c in enumerate(_svc_cols) if c in ("cost", "pretaxcost", "amortizedcost")), 0)
+    _usage_idx = next((i for i, c in enumerate(_svc_cols) if "usagequantity" in c), -1)
+    _name_idx = next((i for i, c in enumerate(_svc_cols) if "servicename" in c), -1)
+    for row in _svc_props.get("rows", []):
+        cost = float(row[_cost_idx]) if row[_cost_idx] is not None else 0.0
+        if cost > 0.01:
+            services.append({
+                "name": str(row[_name_idx]) if _name_idx >= 0 and row[_name_idx] else "Unknown",
+                "cost": round(cost, 2),
+                "usage_amount": round(float(row[_usage_idx]), 2) if _usage_idx >= 0 and row[_usage_idx] else 0.0,
+                "usage_unit": "",  # not reliably available via this API
+            })
+    services.sort(key=lambda x: -x["cost"])
     services_prev = sorted([r for r in _azure_parse_rows(resp_prev_svc, "ServiceName") if r["cost"] > 0.01], key=lambda x: -x["cost"])
     regions = sorted([r for r in _azure_parse_rows(resp_region, "ResourceLocation") if r["cost"] > 0.01],
                      key=lambda x: -x["cost"])
@@ -619,11 +696,12 @@ def _fetch_azure_billing_detail(azure_tenant_id: str, subscription_id: str,
         "by_service_prev": services_prev[:15],
         "by_region": regions[:10],
         "daily": daily,
+        "currency": _azure_rows_currency(services),
     }
 
 
 def _fetch_azure_spend_via_sp(azure_tenant_id: str, subscription_id: str,
-                               client_id: str, client_secret: str) -> float:
+                               client_id: str, client_secret: str, retry: bool = True) -> float:
     token = _fetch_azure_token(azure_tenant_id, client_id, client_secret)
     today = datetime.utcnow().date()
     start = today.replace(day=1)
@@ -633,7 +711,7 @@ def _fetch_azure_spend_via_sp(azure_tenant_id: str, subscription_id: str,
         "timeframe": "Custom",
         "timePeriod": {"from": f"{start}T00:00:00+00:00", "to": f"{end}T23:59:59+00:00"},
         "dataset": {"granularity": "None", "aggregation": {"totalCost": {"name": "Cost", "function": "Sum"}}},
-    })
+    }, retry=retry)
     return round(sum(r["cost"] for r in _azure_parse_rows(resp)), 2)
 
 
@@ -676,9 +754,13 @@ def _bq_val(row: dict, idx: int):
 
 
 def _fetch_gcp_billing_detail(sa_json_str: str, project_id: str, bq_dataset: str,
-                               service_filter: Optional[str] = None) -> dict:
+                               service_filter: Optional[str] = None,
+                               range_start=None, range_end=None) -> dict:
     """service_filter, if given, is a raw SQL boolean expression ANDed onto every
-    query's WHERE clause (e.g. to scope the whole result to AI/Vertex services)."""
+    query's WHERE clause (e.g. to scope the whole result to AI/Vertex services).
+    range_start/range_end (date objects, inclusive), if given, override the
+    default "month to date" window — "prior period" becomes the immediately
+    preceding window of the same length, not necessarily the calendar month."""
     token = _fetch_gcp_token(sa_json_str)
 
     if "." in bq_dataset:
@@ -688,50 +770,88 @@ def _fetch_gcp_billing_detail(sa_json_str: str, project_id: str, bq_dataset: str
 
     tbl = f"`{bq_project}.{dataset_name}.gcp_billing_export_v1_*`"
     today = datetime.utcnow().date()
-    start = today.replace(day=1)
-    end = today + timedelta(days=1)         # exclusive upper bound (includes today)
-    prev_last = start - timedelta(days=1)
-    prev_start = prev_last.replace(day=1)
-    prev_day = min(today.day, prev_last.day)
-    prev_end = prev_start.replace(day=prev_day) + timedelta(days=1)
-    days_elapsed = max(1, today.day)
+    if range_start and range_end:
+        start = range_start
+        end = range_end + timedelta(days=1)             # exclusive upper bound
+        period_days = (range_end - range_start).days + 1
+        prev_end = range_start                           # exclusive upper bound for prior window
+        prev_start = range_start - timedelta(days=period_days)
+        days_elapsed = period_days
+    else:
+        start = today.replace(day=1)
+        end = today + timedelta(days=1)         # exclusive upper bound (includes today)
+        prev_last = start - timedelta(days=1)
+        prev_start = prev_last.replace(day=1)
+        prev_day = min(today.day, prev_last.day)
+        prev_end = prev_start.replace(day=prev_day) + timedelta(days=1)
+        days_elapsed = max(1, today.day)
     extra = f" AND {service_filter}" if service_filter else ""
+    # GCP billing export's `cost` column is pre-credit (list-price) usage cost —
+    # promotional credits, CUDs/SUDs, and other discounts live in a separate
+    # `credits` repeated field and are NOT netted into `cost` automatically.
+    # Summing raw `cost` alone can overstate real spend enormously (seen live:
+    # ₹460,813 raw Vertex AI usage vs. ₹528 actually billed after credits, and
+    # a full ₹0.00 account total once all credits are applied). Net every query
+    # against credits so figures match what GCP Console's "Subtotal" shows.
+    net = "(cost + IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) AS c), 0))"
 
+    # Usage amounts are only meaningful within a single unit (GB, vCPU-hour,
+    # requests, tokens...) — grouping by (service, unit) instead of just
+    # service keeps each row's number honest instead of summing incompatible
+    # units together. Ordered by net cost so ranking still reflects what
+    # actually matters, even though cost itself isn't the displayed figure.
     rows_svc = _bq_query(token, bq_project, f"""
-        SELECT service.description, SUM(cost)
+        SELECT service.description, usage.unit, SUM(usage.amount), SUM({net})
         FROM {tbl}
         WHERE DATE(_PARTITIONTIME) >= '{start}' AND DATE(_PARTITIONTIME) < '{end}' AND cost > 0{extra}
-        GROUP BY 1 ORDER BY 2 DESC LIMIT 20
+        GROUP BY 1, 2 ORDER BY 4 DESC LIMIT 20
     """)
     rows_region = _bq_query(token, bq_project, f"""
-        SELECT COALESCE(location.region, location.location, 'global'), SUM(cost)
+        SELECT COALESCE(location.region, location.location, 'global'), SUM({net})
         FROM {tbl}
         WHERE DATE(_PARTITIONTIME) >= '{start}' AND DATE(_PARTITIONTIME) < '{end}' AND cost > 0{extra}
         GROUP BY 1 ORDER BY 2 DESC LIMIT 15
     """)
     rows_daily = _bq_query(token, bq_project, f"""
-        SELECT CAST(DATE(usage_start_time) AS STRING), SUM(cost)
+        SELECT CAST(DATE(usage_start_time) AS STRING), SUM({net})
         FROM {tbl}
         WHERE DATE(_PARTITIONTIME) >= '{start}' AND DATE(_PARTITIONTIME) < '{end}'{extra}
         GROUP BY 1 ORDER BY 1
     """)
+    rows_total = _bq_query(token, bq_project, f"""
+        SELECT SUM({net}) FROM {tbl}
+        WHERE DATE(_PARTITIONTIME) >= '{start}' AND DATE(_PARTITIONTIME) < '{end}'{extra}
+    """)
     rows_prev = _bq_query(token, bq_project, f"""
-        SELECT SUM(cost) FROM {tbl}
+        SELECT SUM({net}) FROM {tbl}
         WHERE DATE(_PARTITIONTIME) >= '{prev_start}' AND DATE(_PARTITIONTIME) < '{prev_end}'{extra}
     """)
     rows_prev_svc = _bq_query(token, bq_project, f"""
-        SELECT service.description, SUM(cost)
+        SELECT service.description, SUM({net})
         FROM {tbl}
         WHERE DATE(_PARTITIONTIME) >= '{prev_start}' AND DATE(_PARTITIONTIME) < '{prev_end}' AND cost > 0{extra}
         GROUP BY 1 ORDER BY 2 DESC LIMIT 15
     """)
+    # GCP billing accounts pick their own currency at setup — never assume USD.
+    rows_currency = _bq_query(token, bq_project, f"""
+        SELECT currency FROM {tbl}
+        WHERE DATE(_PARTITIONTIME) >= '{start}' AND DATE(_PARTITIONTIME) < '{end}' AND currency IS NOT NULL{extra}
+        LIMIT 1
+    """)
+    currency = (_bq_val(rows_currency[0], 0) if rows_currency else None) or "USD"
 
     services = []
     for row in rows_svc:
         name = _bq_val(row, 0) or "Unknown"
-        v = _bq_val(row, 1)
-        if v and float(v) > 0.01:
-            services.append({"name": name, "cost": round(float(v), 2)})
+        unit = _bq_val(row, 1) or ""
+        usage_v = _bq_val(row, 2)
+        cost_v = _bq_val(row, 3)
+        if cost_v and float(cost_v) > 0.01:
+            services.append({
+                "name": name, "cost": round(float(cost_v), 2),
+                "usage_amount": round(float(usage_v), 2) if usage_v else 0.0,
+                "usage_unit": unit,
+            })
 
     regions = []
     for row in rows_region:
@@ -754,7 +874,15 @@ def _fetch_gcp_billing_detail(sa_json_str: str, project_id: str, bq_dataset: str
         if v and float(v) > 0.01:
             services_prev.append({"name": name, "cost": round(float(v), 2)})
 
-    total = sum(s["cost"] for s in services)
+    # True net total from the dedicated, unfiltered query — not a re-sum of the
+    # displayed by_service list, since that list drops sub-₹0.01 and negative-net
+    # services (credits can push a service's net below zero) that still affect
+    # the real total.
+    total = 0.0
+    if rows_total:
+        v = _bq_val(rows_total[0], 0)
+        if v:
+            total = float(v)
     prev_total = 0.0
     if rows_prev:
         v = _bq_val(rows_prev[0], 0)
@@ -772,11 +900,29 @@ def _fetch_gcp_billing_detail(sa_json_str: str, project_id: str, bq_dataset: str
         "by_service_prev": services_prev[:15],
         "by_region": regions[:10],
         "daily": daily,
+        "currency": currency,
     }
 
 
 def _fetch_gcp_spend_via_sa(sa_json_str: str, project_id: str, bq_dataset: str) -> float:
-    return _fetch_gcp_billing_detail(sa_json_str, project_id, bq_dataset)["total"]
+    """Single lightweight query for connect-time validation / periodic spend
+    refresh — just the month-to-date total, not the full 5-query by-service /
+    by-region / daily / prior-period breakdown (_fetch_gcp_billing_detail)."""
+    token = _fetch_gcp_token(sa_json_str)
+    if "." in bq_dataset:
+        bq_project, dataset_name = bq_dataset.split(".", 1)
+    else:
+        bq_project, dataset_name = project_id, bq_dataset
+    tbl = f"`{bq_project}.{dataset_name}.gcp_billing_export_v1_*`"
+    today = datetime.utcnow().date()
+    start = today.replace(day=1)
+    end = today + timedelta(days=1)
+    rows = _bq_query(token, bq_project, f"""
+        SELECT SUM(cost) FROM {tbl}
+        WHERE DATE(_PARTITIONTIME) >= '{start}' AND DATE(_PARTITIONTIME) < '{end}' AND cost > 0
+    """)
+    v = _bq_val(rows[0], 0) if rows else None
+    return round(float(v), 2) if v else 0.0
 
 
 # ---- 6-month trend ----------------------------------------------------------
@@ -806,7 +952,7 @@ def _fetch_aws_6month_trend(access_key_id: str, secret_key: str,
 
 
 def _fetch_azure_6month_trend(azure_tenant_id: str, subscription_id: str,
-                               client_id: str, client_secret: str) -> list:
+                               client_id: str, client_secret: str, retry: bool = True) -> list:
     token = _fetch_azure_token(azure_tenant_id, client_id, client_secret)
     today = datetime.utcnow().date()
     start = today.replace(day=1)
@@ -817,7 +963,7 @@ def _fetch_azure_6month_trend(azure_tenant_id: str, subscription_id: str,
         "timePeriod": {"from": f"{start}T00:00:00+00:00", "to": f"{today}T23:59:59+00:00"},
         "dataset": {"granularity": "Monthly",
                     "aggregation": {"totalCost": {"name": "Cost", "function": "Sum"}}},
-    })
+    }, retry=retry)
     props = resp.get("properties", {})
     cols = [c["name"].lower() for c in props.get("columns", [])]
     rows = props.get("rows", [])
@@ -833,6 +979,150 @@ def _fetch_azure_6month_trend(azure_tenant_id: str, subscription_id: str,
             month = "?"
         result.append({"month": month, "cost": round(cost, 2)})
     return sorted(result, key=lambda x: x["month"])
+
+
+# ---- Azure AI (OpenAI / Cognitive Services) spend — full breakdown, scoped ----
+# Azure's Cost Management Query API has no substring filter on dimension values
+# (unlike BigQuery's SQL LIKE for GCP), so these pull the full service — and
+# service×day / service×region — breakdown and filter client-side to AI-related
+# service names.
+
+_AZURE_AI_SERVICE_KEYWORDS = ("openai", "cognitive services", "azure ai", "machine learning")
+
+
+def _azure_is_ai_service(name: str) -> bool:
+    n = (name or "").lower()
+    return any(k in n for k in _AZURE_AI_SERVICE_KEYWORDS)
+
+
+def _azure_multi_group_rows(data: dict, group_cols: list) -> list:
+    """Like _azure_parse_rows but extracts more than one grouping dimension at
+    once (e.g. ServiceName + ResourceLocation together), keyed by column name."""
+    props = data.get("properties", {})
+    cols = [c["name"].lower() for c in props.get("columns", [])]
+    rows = props.get("rows", [])
+    cost_idx = next((i for i, c in enumerate(cols) if c in ("cost", "pretaxcost", "amortizedcost")), 0)
+    date_idx = next((i for i, c in enumerate(cols) if c == "usagedate"), -1)
+    group_idxs = [next((i for i, c in enumerate(cols) if gc.lower() in c.lower()), -1) for gc in group_cols]
+    out = []
+    for row in rows:
+        cost = float(row[cost_idx]) if row[cost_idx] is not None else 0.0
+        entry: dict = {"cost": round(cost, 2)}
+        for gc, idx in zip(group_cols, group_idxs):
+            entry[gc] = str(row[idx]) if idx >= 0 and row[idx] else "Unknown"
+        if date_idx >= 0:
+            raw = str(int(row[date_idx]))
+            entry["date"] = f"{raw[:4]}-{raw[4:6]}-{raw[6:8]}" if len(raw) == 8 else raw[:10]
+        out.append(entry)
+    return out
+
+
+def _fetch_azure_ai_billing_detail(azure_tenant_id: str, subscription_id: str,
+                                    client_id: str, client_secret: str, retry: bool = True) -> dict:
+    """Same {total, prev_total, change_pct, daily_avg, by_service, by_region,
+    daily} shape as _fetch_azure_billing_detail, scoped to Azure OpenAI /
+    Cognitive Services / Azure AI spend."""
+    token = _fetch_azure_token(azure_tenant_id, client_id, client_secret)
+    today = datetime.utcnow().date()
+    start = today.replace(day=1)
+    end = today
+    prev_last = start - timedelta(days=1)
+    prev_start = prev_last.replace(day=1)
+    prev_day = min(today.day, prev_last.day)
+    prev_end = prev_start.replace(day=prev_day)
+    days_elapsed = max(1, today.day)
+
+    def _body(fr, to, grouping=None, granularity="None"):
+        b = {
+            "type": "Usage",
+            "timeframe": "Custom",
+            "timePeriod": {"from": f"{fr}T00:00:00+00:00", "to": f"{to}T23:59:59+00:00"},
+            "dataset": {
+                "granularity": granularity,
+                "aggregation": {"totalCost": {"name": "Cost", "function": "Sum"}},
+            },
+        }
+        if grouping:
+            b["dataset"]["grouping"] = [{"type": "Dimension", "name": g} for g in grouping]
+        return b
+
+    resp_svc = _azure_cost_query(token, subscription_id, _body(start, end, ["ServiceName"]), retry=retry)
+    resp_prev_svc = _azure_cost_query(token, subscription_id, _body(prev_start, prev_end, ["ServiceName"]), retry=retry)
+    resp_daily_svc = _azure_cost_query(token, subscription_id,
+                                        _body(start, end, ["ServiceName"], granularity="Daily"), retry=retry)
+    resp_region_svc = _azure_cost_query(token, subscription_id,
+                                         _body(start, end, ["ServiceName", "ResourceLocation"]), retry=retry)
+
+    all_svc = [r for r in _azure_parse_rows(resp_svc, "ServiceName") if r["cost"] > 0.01]
+    services = sorted([r for r in all_svc if _azure_is_ai_service(r["name"])], key=lambda x: -x["cost"])
+
+    all_prev_svc = [r for r in _azure_parse_rows(resp_prev_svc, "ServiceName") if r["cost"] > 0.01]
+    services_prev = sorted([r for r in all_prev_svc if _azure_is_ai_service(r["name"])], key=lambda x: -x["cost"])
+
+    daily_totals: dict = defaultdict(float)
+    for r in _azure_multi_group_rows(resp_daily_svc, ["ServiceName"]):
+        if "date" in r and _azure_is_ai_service(r.get("ServiceName")):
+            daily_totals[r["date"]] += r["cost"]
+    daily = sorted(({"date": d, "cost": round(c, 2)} for d, c in daily_totals.items()), key=lambda x: x["date"])
+
+    region_totals: dict = defaultdict(float)
+    for r in _azure_multi_group_rows(resp_region_svc, ["ServiceName", "ResourceLocation"]):
+        if _azure_is_ai_service(r.get("ServiceName")):
+            region_totals[r.get("ResourceLocation") or "global"] += r["cost"]
+    regions = sorted(({"name": n, "cost": round(c, 2)} for n, c in region_totals.items() if c > 0.01),
+                      key=lambda x: -x["cost"])
+
+    total = sum(s["cost"] for s in services)
+    prev_total = sum(s["cost"] for s in services_prev)
+    change_pct = ((total - prev_total) / prev_total * 100) if prev_total > 0 else 0
+
+    return {
+        "total": round(total, 2),
+        "prev_total": round(prev_total, 2),
+        "change_pct": round(change_pct, 1),
+        "daily_avg": round(total / days_elapsed, 2),
+        "by_service": services[:15],
+        "by_service_prev": services_prev[:15],
+        "by_region": regions[:10],
+        "daily": daily,
+        "currency": _azure_rows_currency(all_svc),
+    }
+
+
+def _fetch_azure_ai_6month_trend(azure_tenant_id: str, subscription_id: str,
+                                  client_id: str, client_secret: str, retry: bool = True) -> list:
+    token = _fetch_azure_token(azure_tenant_id, client_id, client_secret)
+    today = datetime.utcnow().date()
+    start = today.replace(day=1)
+    for _ in range(5):
+        start = (start - timedelta(days=1)).replace(day=1)
+    resp = _azure_cost_query(token, subscription_id, {
+        "type": "Usage", "timeframe": "Custom",
+        "timePeriod": {"from": f"{start}T00:00:00+00:00", "to": f"{today}T23:59:59+00:00"},
+        "dataset": {"granularity": "Monthly",
+                    "aggregation": {"totalCost": {"name": "Cost", "function": "Sum"}},
+                    "grouping": [{"type": "Dimension", "name": "ServiceName"}]},
+    }, retry=retry)
+    props = resp.get("properties", {})
+    cols = [c["name"].lower() for c in props.get("columns", [])]
+    rows = props.get("rows", [])
+    cost_idx = next((i for i, c in enumerate(cols) if c in ("cost", "pretaxcost")), 0)
+    date_idx = next((i for i, c in enumerate(cols) if c in ("billingmonth", "usagedate", "month")), -1)
+    svc_idx = next((i for i, c in enumerate(cols) if "servicename" in c), -1)
+
+    monthly: dict = defaultdict(float)
+    for row in rows:
+        svc = str(row[svc_idx]) if svc_idx >= 0 and row[svc_idx] else ""
+        if not _azure_is_ai_service(svc):
+            continue
+        cost = float(row[cost_idx]) if row[cost_idx] else 0.0
+        if date_idx >= 0:
+            raw = str(int(row[date_idx]))
+            month = f"{raw[:4]}-{raw[4:6]}" if len(raw) >= 6 else raw[:7]
+        else:
+            month = "?"
+        monthly[month] += cost
+    return sorted(({"month": m, "cost": round(c, 2)} for m, c in monthly.items()), key=lambda x: x["month"])
 
 
 def _fetch_gcp_6month_trend(sa_json_str: str, project_id: str, bq_dataset: str,
@@ -2363,8 +2653,14 @@ def connections_page(request: Request, user: User = Depends(current_user), db: S
                 r.monthly_spend_usd = _fetch_aws_spend_via_keys(_kid, _sec, _tok)
                 r.status = "active"; r.last_error = None
             elif r.cloud == "azure" and r.azure_tenant_id and r.service_principal_app_id and r.azure_client_secret:
+                # retry=False: this runs silently on every visit to the connections
+                # list page for any connection stale >1h — it must never block page
+                # load waiting through Azure's retry-after, and it must not be able
+                # to silently flip a working connection back to "failed" after a
+                # slow multi-attempt retry that the user never asked for.
                 r.monthly_spend_usd = _fetch_azure_spend_via_sp(
-                    r.azure_tenant_id, r.subscription_id, r.service_principal_app_id, r.azure_client_secret)
+                    r.azure_tenant_id, r.subscription_id, r.service_principal_app_id, r.azure_client_secret,
+                    retry=False)
                 r.status = "active"; r.last_error = None
             elif r.cloud == "gcp" and r.gcp_service_account_json and r.bq_billing_dataset:
                 r.monthly_spend_usd = _fetch_gcp_spend_via_sa(
@@ -2532,7 +2828,14 @@ async def connections_new_submit(
             "Microsoft.Resources/subscriptions/resourceGroups/read",
         ])
         try:
-            spend = _fetch_azure_spend_via_sp(az_tenant, az_sub, az_client_id, az_secret)
+            # retry=False: this call blocks the connection-creation form submit
+            # itself. Azure's retry-with-backoff (in _azure_cost_query) can wait
+            # up to 65s on a 429, which is fine for a background/explicit sync
+            # but turns "Connect" into a 30-60s hang. Fail fast here instead —
+            # the connection still gets created (status reflects the failure),
+            # and "Sync now" / the detail page's own retry logic will pick up
+            # real numbers once Azure's quota clears.
+            spend = _fetch_azure_spend_via_sp(az_tenant, az_sub, az_client_id, az_secret, retry=False)
             c.monthly_spend_usd = spend
             c.bills_ingested_30d = 1
             c.status = "active"
@@ -2669,29 +2972,54 @@ async def connections_new_submit(
 def connection_detail(conn_id: int, request: Request,
                       user: User = Depends(current_user), db: Session = Depends(get_db)):
     c = _owned(db, CloudConnection, conn_id, user)
+
+    # Optional custom date range via ?start=YYYY-MM-DD&end=YYYY-MM-DD — falls
+    # back to the default "month to date" window when absent or invalid.
+    range_start = range_end = None
+    start_str = request.query_params.get("start")
+    end_str = request.query_params.get("end")
+    if start_str and end_str:
+        try:
+            range_start = datetime.strptime(start_str, "%Y-%m-%d").date()
+            range_end = datetime.strptime(end_str, "%Y-%m-%d").date()
+            if range_start > range_end:
+                range_start, range_end = range_end, range_start
+        except ValueError:
+            range_start = range_end = None
+    cache_suffix = f"{range_start}:{range_end}" if range_start else "mtd"
+
     billing = None
     billing_error = None
     if c.cloud == "aws" and _has_aws_creds(c):
         try:
             _kid, _sec, _tok = _aws_credentials(c)
-            billing = _cached_billing_fetch((c.cloud, c.id, "billing"),
-                                             lambda: _fetch_aws_billing_detail(_kid, _sec, _tok))
+            billing = _cached_billing_fetch((c.cloud, c.id, "billing", cache_suffix),
+                                             lambda: _fetch_aws_billing_detail(
+                                                 _kid, _sec, _tok, range_start=range_start, range_end=range_end))
         except Exception as exc:
             billing_error = str(exc)
     elif c.cloud == "azure" and c.azure_tenant_id and c.service_principal_app_id and c.azure_client_secret:
         try:
-            billing = _cached_billing_fetch((c.cloud, c.id, "billing"), lambda: _fetch_azure_billing_detail(
-                c.azure_tenant_id, c.subscription_id, c.service_principal_app_id, c.azure_client_secret))
+            # retry=False: this page has been persistently rate-limited today,
+            # and the in-request retry (up to ~65s wait) has been failing on
+            # both attempts almost every time — it's pure added latency with no
+            # benefit right now. Fail fast; the 2-min error cache still avoids
+            # hammering Azure on repeated page loads.
+            billing = _cached_billing_fetch((c.cloud, c.id, "billing", cache_suffix), lambda: _fetch_azure_billing_detail(
+                c.azure_tenant_id, c.subscription_id, c.service_principal_app_id, c.azure_client_secret,
+                retry=False, range_start=range_start, range_end=range_end))
         except Exception as exc:
             billing_error = str(exc)
     elif c.cloud == "gcp" and c.gcp_service_account_json and c.bq_billing_dataset:
         try:
-            billing = _cached_billing_fetch((c.cloud, c.id, "billing"), lambda: _fetch_gcp_billing_detail(
-                c.gcp_service_account_json, c.project_id, c.bq_billing_dataset))
+            billing = _cached_billing_fetch((c.cloud, c.id, "billing", cache_suffix), lambda: _fetch_gcp_billing_detail(
+                c.gcp_service_account_json, c.project_id, c.bq_billing_dataset,
+                range_start=range_start, range_end=range_end))
         except Exception as exc:
             billing_error = str(exc)
 
-    forecast = _compute_forecast(billing) if billing else None
+    # Month-end forecast only makes sense for the default calendar-month window
+    forecast = _compute_forecast(billing) if (billing and not range_start) else None
     anomalies = _detect_anomalies(billing) if billing else []
     recommendations = _generate_recommendations(c, billing) if billing else []
 
@@ -2703,7 +3031,8 @@ def connection_detail(conn_id: int, request: Request,
                                            lambda: _fetch_aws_6month_trend(_kid, _sec, _tok))
         elif c.cloud == "azure" and c.azure_tenant_id and c.service_principal_app_id and c.azure_client_secret:
             trend = _cached_billing_fetch((c.cloud, c.id, "trend"), lambda: _fetch_azure_6month_trend(
-                c.azure_tenant_id, c.subscription_id, c.service_principal_app_id, c.azure_client_secret))
+                c.azure_tenant_id, c.subscription_id, c.service_principal_app_id, c.azure_client_secret,
+                retry=False))
         elif c.cloud == "gcp" and c.gcp_service_account_json and c.bq_billing_dataset:
             trend = _cached_billing_fetch((c.cloud, c.id, "trend"), lambda: _fetch_gcp_6month_trend(
                 c.gcp_service_account_json, c.project_id, c.bq_billing_dataset))
@@ -2715,6 +3044,7 @@ def connection_detail(conn_id: int, request: Request,
         "billing": billing, "billing_error": billing_error,
         "forecast": forecast, "trend": trend,
         "anomalies": anomalies, "recommendations": recommendations,
+        "range_start": range_start, "range_end": range_end,
         "format_money": _format_money,
     })
 
@@ -2896,6 +3226,7 @@ def sync_connection(conn_id: int, user: User = Depends(current_user), db: Sessio
             spend = _fetch_azure_spend_via_sp(
                 c.azure_tenant_id, c.subscription_id,
                 c.service_principal_app_id, c.azure_client_secret,
+                retry=False,
             )
             c.monthly_spend_usd = spend
             c.bills_ingested_30d = (c.bills_ingested_30d or 0) + 1
@@ -2966,6 +3297,7 @@ def sync_all_connections(user: User = Depends(current_user), db: Session = Depen
                 spend = _fetch_azure_spend_via_sp(
                     c.azure_tenant_id, c.subscription_id,
                     c.service_principal_app_id, c.azure_client_secret,
+                    retry=False,
                 )
                 c.monthly_spend_usd = spend
                 c.bills_ingested_30d = (c.bills_ingested_30d or 0) + 1
@@ -3441,20 +3773,32 @@ def _ai_costs_payload(model: ai_pricing.Model, scenario: ai_pricing.Scenario) ->
     }
 
 
-def _gcp_ai_billing_for_tenant(db: Session, tenant_id: int) -> Optional[dict]:
-    """Real Vertex AI / Gemini spend detail, aggregated live across all of the
-    tenant's connected GCP accounts into the same {billing, trend, forecast}
-    shape connection_detail.html uses — so the AI costs page can render the
-    identical KPI row / spend chart / 6-month trend / by-service / by-region
-    exhibits as any other cloud connection. Best-effort: a connection that
-    fails to query (stale credentials, no data yet) is skipped rather than
-    breaking the page. Returns None if no GCP connection has AI spend data."""
-    conns = (db.query(CloudConnection)
-               .filter(CloudConnection.tenant_id == tenant_id,
-                       CloudConnection.cloud == "gcp",
-                       CloudConnection.gcp_service_account_json.isnot(None),
-                       CloudConnection.bq_billing_dataset.isnot(None))
-               .all())
+def _ai_billing_for_tenant(db: Session, tenant_id: int, cloud: str) -> Optional[dict]:
+    """Real AI/LLM spend detail — Vertex AI/Gemini for GCP, Azure OpenAI/Cognitive
+    Services for Azure — aggregated live across all of the tenant's connected
+    accounts for the given cloud into the same {billing, trend, forecast} shape
+    connection_detail.html uses, so the AI costs page can render the identical
+    KPI row / spend chart / 6-month trend / by-service / by-region exhibits per
+    cloud tab. Best-effort: a connection that fails to query (stale credentials,
+    no data yet) is skipped rather than breaking the page. Returns None if no
+    connection for that cloud has AI spend data."""
+    if cloud == "gcp":
+        conns = (db.query(CloudConnection)
+                   .filter(CloudConnection.tenant_id == tenant_id,
+                           CloudConnection.cloud == "gcp",
+                           CloudConnection.gcp_service_account_json.isnot(None),
+                           CloudConnection.bq_billing_dataset.isnot(None))
+                   .all())
+    elif cloud == "azure":
+        conns = (db.query(CloudConnection)
+                   .filter(CloudConnection.tenant_id == tenant_id,
+                           CloudConnection.cloud == "azure",
+                           CloudConnection.azure_tenant_id.isnot(None),
+                           CloudConnection.service_principal_app_id.isnot(None),
+                           CloudConnection.azure_client_secret.isnot(None))
+                   .all())
+    else:
+        return None
     if not conns:
         return None
 
@@ -3464,14 +3808,27 @@ def _gcp_ai_billing_for_tenant(db: Session, tenant_id: int) -> Optional[dict]:
     by_region: dict[str, float] = defaultdict(float)
     by_month: dict[str, float] = defaultdict(float)
     connection_names = []
+    currencies_seen = []
 
     for c in conns:
         try:
-            b = _fetch_gcp_ai_billing_detail(c.gcp_service_account_json, c.project_id, c.bq_billing_dataset)
-            t = _fetch_gcp_ai_6month_trend(c.gcp_service_account_json, c.project_id, c.bq_billing_dataset)
+            if cloud == "gcp":
+                b = _cached_billing_fetch((c.cloud, c.id, "ai_billing"), lambda: _fetch_gcp_ai_billing_detail(
+                    c.gcp_service_account_json, c.project_id, c.bq_billing_dataset))
+                t = _cached_billing_fetch((c.cloud, c.id, "ai_trend"), lambda: _fetch_gcp_ai_6month_trend(
+                    c.gcp_service_account_json, c.project_id, c.bq_billing_dataset))
+            else:
+                b = _cached_billing_fetch((c.cloud, c.id, "ai_billing"), lambda: _fetch_azure_ai_billing_detail(
+                    c.azure_tenant_id, c.subscription_id, c.service_principal_app_id, c.azure_client_secret,
+                    retry=False))
+                t = _cached_billing_fetch((c.cloud, c.id, "ai_trend"), lambda: _fetch_azure_ai_6month_trend(
+                    c.azure_tenant_id, c.subscription_id, c.service_principal_app_id, c.azure_client_secret,
+                    retry=False))
         except Exception:
             continue
         connection_names.append(c.display_name)
+        if b.get("currency") and b["currency"] not in currencies_seen:
+            currencies_seen.append(b["currency"])
         for d in b["daily"]:
             daily[d["date"]] += d["cost"]
         for s in b["by_service"]:
@@ -3502,6 +3859,10 @@ def _gcp_ai_billing_for_tenant(db: Session, tenant_id: int) -> Optional[dict]:
                              key=lambda x: -x["cost"]),
         "daily": sorted(({"date": k, "cost": round(v, 2)} for k, v in daily.items()),
                          key=lambda x: x["date"]),
+        # Best-effort: the currency of the first connection that reported one.
+        # If connections for this cloud bill in *different* currencies, this
+        # total is summing mismatched units — currencies_mixed flags that.
+        "currency": currencies_seen[0] if currencies_seen else "USD",
     }
     trend = sorted(({"month": k, "cost": round(v, 2)} for k, v in by_month.items()),
                     key=lambda x: x["month"])
@@ -3511,6 +3872,7 @@ def _gcp_ai_billing_for_tenant(db: Session, tenant_id: int) -> Optional[dict]:
         "trend": trend,
         "forecast": _compute_forecast(billing),
         "connection_names": connection_names,
+        "currencies_mixed": len(currencies_seen) > 1,
     }
 
 
@@ -3518,16 +3880,25 @@ def _gcp_ai_billing_for_tenant(db: Session, tenant_id: int) -> Optional[dict]:
 def ai_costs_page(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     model_id = request.query_params.get("model_id") or "gemini-2.5-flash"
     model = ai_pricing.by_id(model_id) or ai_pricing.by_id("gemini-2.5-flash")
-    ai_billing = _gcp_ai_billing_for_tenant(db, user.tenant_id)
+    gcp_ai = _ai_billing_for_tenant(db, user.tenant_id, "gcp")
+    azure_ai = _ai_billing_for_tenant(db, user.tenant_id, "azure")
+
+    def _ctx(ai):
+        return {
+            "billing": ai["billing"] if ai else None,
+            "trend": ai["trend"] if ai else None,
+            "forecast": ai["forecast"] if ai else None,
+            "connection_names": ai["connection_names"] if ai else [],
+            "currencies_mixed": ai["currencies_mixed"] if ai else False,
+        }
+
     return templates.TemplateResponse("ai_costs.html", {
         "request": request,
         "me": user,
         "providers": ai_pricing.models_for_dropdown(),
         "default_model_id": model.id,
-        "ai_billing": ai_billing["billing"] if ai_billing else None,
-        "ai_trend": ai_billing["trend"] if ai_billing else None,
-        "ai_forecast": ai_billing["forecast"] if ai_billing else None,
-        "ai_connection_names": ai_billing["connection_names"] if ai_billing else [],
+        "gcp_ai": _ctx(gcp_ai),
+        "azure_ai": _ctx(azure_ai),
     })
 
 
